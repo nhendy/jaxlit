@@ -9,7 +9,7 @@ from absl import app, flags, logging
 
 from examples.mnist import config as config_lib
 from examples.mnist import data
-from jaxlit import distributed, launch, tracking
+from jaxlit import cli, distributed
 from jaxlit.callbacks import (
     AtEnd,
     Checkpoint,
@@ -37,8 +37,8 @@ def main(argv: list[str]) -> None:
       argv: command-line arguments left after flag parsing; unused.
     """
     del argv
-    distributed.initialize(launch.from_flags())
-    launch.shape_checks_from_flags()
+    distributed.initialize(cli.launch_from_flags())
+    cli.shape_checks_from_flags()
     cfg = config_lib.default(_WORKDIR.value, _NUM_STEPS.value)
     task = cfg.task.make(cfg.optim.make())
 
@@ -55,7 +55,7 @@ def main(argv: list[str]) -> None:
         training=False,
     )
 
-    writer = run_writer(cfg, wandb=tracking.from_flags())
+    writer = run_writer(cfg, wandb=cli.wandb_from_flags())
     partitioner = Partitioner.create(cfg.loop.mesh)
     sharding = Replicated()
     manager = ocp.CheckpointManager(cfg.workdir.absolute() / "ckpt")

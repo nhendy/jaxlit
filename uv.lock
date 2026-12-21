@@ -1211,25 +1211,42 @@ dependencies = [
     { name = "eincheck" },
     { name = "etils" },
     { name = "flax" },
-    { name = "grain" },
     { name = "jax" },
     { name = "jaxtyping" },
     { name = "numpy" },
     { name = "optax" },
     { name = "orbax" },
     { name = "pillow" },
+    { name = "pyyaml" },
+]
+
+[package.optional-dependencies]
+all = [
+    { name = "av2" },
+    { name = "grain" },
+    { name = "kaleido" },
     { name = "plotly" },
     { name = "protobuf" },
     { name = "pyarrow" },
-    { name = "pyyaml" },
+    { name = "pytest" },
+    { name = "streamlit" },
     { name = "tabulate" },
     { name = "tensorboard" },
     { name = "wandb" },
 ]
-
-[package.optional-dependencies]
+av = [
+    { name = "grain" },
+    { name = "protobuf" },
+    { name = "pyarrow" },
+]
 gpu = [
     { name = "jax", extra = ["cuda12"], marker = "sys_platform == 'linux'" },
+]
+grain = [
+    { name = "grain" },
+]
+tensorboard = [
+    { name = "tensorboard" },
 ]
 testing = [
     { name = "pytest" },
@@ -1239,6 +1256,10 @@ viz = [
     { name = "kaleido" },
     { name = "plotly" },
     { name = "streamlit" },
+    { name = "tabulate" },
+]
+wandb = [
+    { name = "wandb" },
 ]
 
 [package.dev-dependencies]
@@ -1259,27 +1280,28 @@ requires-dist = [
     { name = "eincheck", specifier = ">=0.6.3" },
     { name = "etils", specifier = ">=1.14.0" },
     { name = "flax", specifier = ">=0.12.9" },
-    { name = "grain", specifier = ">=0.2.18" },
+    { name = "grain", marker = "extra == 'av'", specifier = ">=0.2.18" },
+    { name = "grain", marker = "extra == 'grain'", specifier = ">=0.2.18" },
     { name = "jax", specifier = ">=0.11.1" },
     { name = "jax", extras = ["cuda12"], marker = "sys_platform == 'linux' and extra == 'gpu'", specifier = "==0.11.1" },
+    { name = "jaxlit", extras = ["tensorboard", "wandb", "grain", "av", "viz", "testing"], marker = "extra == 'all'" },
     { name = "jaxtyping", specifier = ">=0.3.4" },
     { name = "kaleido", marker = "extra == 'viz'", specifier = ">=1.4.0" },
     { name = "numpy", specifier = ">=2.5.2" },
     { name = "optax", specifier = ">=0.2.6" },
     { name = "orbax", specifier = ">=0.1.9" },
     { name = "pillow", specifier = ">=12.3.0" },
-    { name = "plotly", specifier = ">=7.1.0" },
     { name = "plotly", marker = "extra == 'viz'", specifier = ">=7.1.0" },
-    { name = "protobuf", specifier = ">=7.36.1" },
-    { name = "pyarrow", specifier = ">=25.0.1" },
+    { name = "protobuf", marker = "extra == 'av'", specifier = ">=7.36.1" },
+    { name = "pyarrow", marker = "extra == 'av'", specifier = ">=25.0.1" },
     { name = "pytest", marker = "extra == 'testing'", specifier = ">=9.1.1" },
     { name = "pyyaml", specifier = ">=6.0.2" },
     { name = "streamlit", marker = "extra == 'viz'", specifier = ">=1.64.0" },
-    { name = "tabulate", specifier = ">=0.10.0" },
-    { name = "tensorboard", specifier = ">=2.20.0" },
-    { name = "wandb", specifier = ">=0.31.0" },
+    { name = "tabulate", marker = "extra == 'viz'", specifier = ">=0.10.0" },
+    { name = "tensorboard", marker = "extra == 'tensorboard'", specifier = ">=2.20.0" },
+    { name = "wandb", marker = "extra == 'wandb'", specifier = ">=0.31.0" },
 ]
-provides-extras = ["viz", "testing", "gpu"]
+provides-extras = ["tensorboard", "wandb", "grain", "av", "viz", "testing", "gpu", "all"]
 
 [package.metadata.requires-dev]
 dev = [

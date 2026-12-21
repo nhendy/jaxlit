@@ -15,7 +15,15 @@ and are left out of the wheel.
 | `examples/` | tasks built on jaxlit; not in the wheel |
 
 A module that a plain `pip install jaxlit` cannot import breaks users: CI builds
-the wheel and imports every module from it (`scripts/check_wheel.py`).
+the wheel and imports every module from it, once without extras and once with
+all of them (`scripts/check_wheel.py`).
+
+- **Heavy dependencies are extras** (`tensorboard`, `wandb`, `grain`, `av`, `viz`,
+  `testing`; see `pyproject.toml`). Outside `jaxlit.av`, import one with
+  `jaxlit._extras.require(...)` inside the function that needs it, never at
+  module top.
+- **Flags live only in `jaxlit/cli.py`.** A library module never calls
+  `flags.DEFINE_*`: importing jaxlit must not add flags to a user's program.
 
 ## Shape specs
 
