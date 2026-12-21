@@ -12,6 +12,7 @@ and are left out of the wheel.
 | `src/jaxlit/nn/` | model building blocks: MLP, embeddings, transformer |
 | `src/jaxlit/av/` | AV datasets (AV2, WOMD, nuScenes): schema, ingest, pipelines |
 | `src/jaxlit/testing/` | toy tasks and multi-device helpers, public for users' tests |
+| `src/jaxlit/templates/project/` | the project `jaxlit new` writes (`*.tmpl`) |
 | `examples/` | tasks built on jaxlit; not in the wheel |
 
 A module that a plain `pip install jaxlit` cannot import breaks users: CI builds
@@ -24,6 +25,10 @@ all of them (`scripts/check_wheel.py`).
   module top.
 - **Flags live only in `jaxlit/cli.py`.** A library module never calls
   `flags.DEFINE_*`: importing jaxlit must not add flags to a user's program.
+
+- **The quickstart is tested.** `scaffold_test.py` generates a project with
+  `jaxlit new`, lints it, runs its tests and trains it. Change the templates and
+  the README's quickstart together.
 
 ## Shape specs
 

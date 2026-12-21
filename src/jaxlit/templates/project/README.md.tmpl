@@ -1,0 +1,39 @@
+# {{project}}
+
+Experiments built on [jaxlit](https://github.com/nhendy/jaxlit).
+
+```sh
+# Train the tiny preset: about a minute on a laptop CPU.
+uv run python -m {{package}} --preset=tiny --workdir=runs/first
+
+# The full run, with a setting changed from the command line.
+uv run python -m {{package}} --preset=default --workdir=runs/wide --set=task.hidden=512,512
+
+# Test the task.
+uv run pytest
+```
+
+Metrics land in `runs/<name>/metrics.csv`, the full config in
+`runs/<name>/config.yaml`. Rerunning with the same `--workdir` resumes.
+
+## Where things are
+
+| File | What |
+|---|---|
+| `src/{{package}}/task.py` | the task, what to learn: its batch, model, loss, metrics and optimizer |
+| `src/{{package}}/data.py` | the data, where batches come from: `train()` and `eval()` |
+| `src/{{package}}/presets.py` | named configs joining a task and its data; each enum member's value is a config |
+| `src/{{package}}/__main__.py` | the entry point: `jl.cli.main(Preset)` |
+| `tests/test_task.py` | the task learns one batch; wrong shapes are rejected |
+
+To make it yours, change `Batch`, `model` and `loss` in `task.py`, and write a
+data class for your data in `data.py`. The task doesn't change when the data does.
+
+## More
+
+| I want to | Do this |
+|---|---|
+| Train on GPU | `uv sync --extra gpu` |
+| Log to Weights & Biases | `uv sync --extra wandb`, add `--wandb_project={{project}}` |
+| Use several hosts | add `--cluster_auto` on SLURM, GKE or Cloud TPU |
+| Check array shapes while training | add `--shape_checks` |

@@ -1,0 +1,35 @@
+"""Named experiments: a task and its data. Pick one with `--preset`; change
+any field with `--set`."""
+
+import enum
+
+import jaxlit as jl
+
+from {{package}}.data import SyntheticData
+from {{package}}.task import MyTask
+
+
+@enum.unique
+class Preset(enum.Enum):
+    """Each member's value is its whole config."""
+
+    _value_: jl.ExperimentConfig[MyTask, SyntheticData]
+
+    # The full run.
+    DEFAULT = jl.ExperimentConfig(
+        task=MyTask(),
+        data=SyntheticData(),
+        loop=jl.LoopConfig(num_steps=5_000, steps_per_call=50),
+        triggers=jl.Triggers(
+            log=jl.Every(n=500), eval=jl.Every(n=1000, and_at_end=True)
+        ),
+    )
+    # A minute on a laptop CPU: a smaller model, fewer steps.
+    TINY = jl.ExperimentConfig(
+        task=MyTask(hidden=(64,)),
+        data=SyntheticData(),
+        loop=jl.LoopConfig(num_steps=500, steps_per_call=50),
+        triggers=jl.Triggers(
+            log=jl.Every(n=100), eval=jl.Every(n=500, and_at_end=True)
+        ),
+    )

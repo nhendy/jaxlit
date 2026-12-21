@@ -1,6 +1,6 @@
 [project]
 name = "jaxlit"
-version = "0.1.0"
+version = "0.2.0"
 description = "A typed, Lightning-style training framework for JAX."
 readme = "README.md"
 requires-python = ">=3.12"
@@ -22,6 +22,10 @@ dependencies = [
     "pillow>=12.3.0",
     "pyyaml>=6.0.2",
 ]
+
+[project.scripts]
+# `jaxlit new my-project` writes a project that trains (`jaxlit.scaffold`).
+jaxlit = "jaxlit.scaffold:main"
 
 [project.optional-dependencies]
 # `TensorBoardWriter`; `run_writer` adds it whenever this is installed.
