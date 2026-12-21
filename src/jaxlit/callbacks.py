@@ -30,6 +30,7 @@ from jaxlit import metrics as metrics_lib
 from jaxlit import stats
 from jaxlit.distributed import EvalBatch, Partitioner
 from jaxlit.metrics import Metrics
+from jaxlit.state import Stepped
 from jaxlit.stats import ModelSummary
 from jaxlit.task import Task
 from jaxlit.types import jit
@@ -450,7 +451,7 @@ type EvalStep[StateT, BatchT, EvalMetricsT] = Callable[
 ]
 
 
-def compile_eval[StateT, BatchT, EvalMetricsT: Metrics](
+def compile_eval[StateT: Stepped, BatchT, EvalMetricsT: Metrics](
     task: Task[StateT, BatchT, Any, EvalMetricsT], partitioner: Partitioner
 ) -> EvalStep[StateT, BatchT, EvalMetricsT]:
     """`task.eval_step` jitted, with metrics returned replicated.
@@ -478,7 +479,7 @@ def compile_eval[StateT, BatchT, EvalMetricsT: Metrics](
     return jit(step, out_shardings=partitioner.replicated)
 
 
-def evaluate[StateT, BatchT, EvalMetricsT: Metrics](
+def evaluate[StateT: Stepped, BatchT, EvalMetricsT: Metrics](
     task: Task[StateT, BatchT, Any, EvalMetricsT],
     state: StateT,
     batches: Iterable[BatchT],
@@ -525,7 +526,7 @@ class EvalState[EvalMetricsT]:
 
 
 @attrs.frozen(kw_only=True)
-class Evaluate[StateT, BatchT, MetricsT, EvalMetricsT: Metrics](
+class Evaluate[StateT: Stepped, BatchT, MetricsT, EvalMetricsT: Metrics](
     Callback[StateT, MetricsT, EvalState[EvalMetricsT]]
 ):
     """Run `task.eval_step` over `batches` and log the result.

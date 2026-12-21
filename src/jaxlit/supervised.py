@@ -1,7 +1,7 @@
 """`SupervisedTask`: a `Task` for "model, per-example loss, gradient step".
 
 Most tasks differ only in their model, their loss and their metrics. This base
-writes `init`, `train_step`, `eval_step`, `step_of` and `describe` from those,
+writes `init`, `train_step`, `eval_step` and `describe` from those,
 so a subclass writes its settings, `model`, `inputs`, `loss` and `metrics`.
 Its batches come from a separate `jaxlit.data.Data`:
 
@@ -107,6 +107,7 @@ class SupervisedTask[BatchT, InT, OutT, MetricsT: Metrics](
         """
         return self.optim.make()
 
+    @property
     def learning_rate(self) -> optax.Schedule:
         """The optimizer's schedule, logged as `train/learning_rate`.
 
@@ -184,14 +185,3 @@ class SupervisedTask[BatchT, InT, OutT, MetricsT: Metrics](
           The model's `tabulate`.
         """
         return self.model.tabulate(self.inputs(example))
-
-    def step_of(self, state: SupervisedState) -> jax.Array:
-        """The state's step count.
-
-        Args:
-          state: a training state.
-
-        Returns:
-          `state.step`.
-        """
-        return state.step

@@ -22,11 +22,12 @@ from jaxlit.distributed import (
 )
 from jaxlit.hooks import StepHook
 from jaxlit.metrics import Metrics
+from jaxlit.state import Stepped
 from jaxlit.task import Task
 from jaxlit.types import jit
 
 
-def fit[StateT, BatchT, MetricsT: Metrics](
+def fit[StateT: Stepped, BatchT, MetricsT: Metrics](
     task: Task[StateT, BatchT, MetricsT, Any],
     *,
     config: LoopConfig,
@@ -91,7 +92,7 @@ def fit[StateT, BatchT, MetricsT: Metrics](
     # back to the callback that made it.
     cb_states: list[Any] = [cb.begin(current) for cb in callbacks]
 
-    step = int(task.step_of(current))
+    step = int(current.step)
     logging.info("fit: steps %d -> %d, %d per call", step, config.num_steps, k)
     summary: stats.ModelSummary | None = None
     while step < config.num_steps:
@@ -134,7 +135,7 @@ def fit[StateT, BatchT, MetricsT: Metrics](
     return current
 
 
-def _summarize[StateT, BatchT](
+def _summarize[StateT: Stepped, BatchT](
     task: Task[StateT, BatchT, Any, Any],
     state: StateT,
     local_batch: BatchT,

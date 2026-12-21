@@ -98,7 +98,7 @@ def test_learns_one_batch() -> None:
 
 def test_learning_rate_is_the_optimizers_schedule() -> None:
     """The base logs the schedule its `optim` describes."""
-    assert np.asarray(Regress().learning_rate()(0)) == 1e-2
+    assert np.asarray(Regress().learning_rate(0)) == 1e-2
 
 
 def test_an_unmet_bound_fails() -> None:

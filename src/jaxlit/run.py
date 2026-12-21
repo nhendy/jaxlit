@@ -33,6 +33,7 @@ from jaxlit.export import run_writer
 from jaxlit.hooks import StepHook
 from jaxlit.loop import fit
 from jaxlit.metrics import Metrics
+from jaxlit.state import Stepped
 from jaxlit.task import Task
 from jaxlit.tracking import Wandb
 from jaxlit.writers import MetricWriter
@@ -42,7 +43,7 @@ CHECKPOINT_DIR = "ckpt"
 
 
 @attrs.frozen(kw_only=True)
-class RunContext[StateT, BatchT, MetricsT, EvalMetricsT]:
+class RunContext[StateT: Stepped, BatchT, MetricsT, EvalMetricsT]:
     """What `run` built, for the callbacks a caller adds to it."""
 
     # The experiment being run.
@@ -57,13 +58,13 @@ class RunContext[StateT, BatchT, MetricsT, EvalMetricsT]:
     manager: ocp.CheckpointManager
 
 
-type CallbackFactory[StateT, BatchT, MetricsT, EvalMetricsT] = Callable[
+type CallbackFactory[StateT: Stepped, BatchT, MetricsT, EvalMetricsT] = Callable[
     [RunContext[StateT, BatchT, MetricsT, EvalMetricsT]],
     Sequence[Callback[StateT, MetricsT, Any]],
 ]
 
 
-def run[StateT, BatchT, MetricsT: Metrics, EvalMetricsT: Metrics](
+def run[StateT: Stepped, BatchT, MetricsT: Metrics, EvalMetricsT: Metrics](
     config: ExperimentConfig[
         Task[StateT, BatchT, MetricsT, EvalMetricsT], Data[BatchT]
     ],
@@ -120,7 +121,7 @@ def run[StateT, BatchT, MetricsT: Metrics, EvalMetricsT: Metrics](
             LogMetrics(
                 trigger=triggers.log,
                 writer=writer,
-                learning_rate=task.learning_rate(),
+                learning_rate=task.learning_rate,
             )
         )
     if triggers.eval is not None:

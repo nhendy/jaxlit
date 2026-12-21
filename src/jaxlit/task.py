@@ -6,11 +6,12 @@ import attrs
 import jax
 import optax
 
+from jaxlit.state import Stepped
 from jaxlit.types import PRNGKey
 
 
 @attrs.frozen(kw_only=True)
-class Task[StateT, BatchT, MetricsT, EvalMetricsT](abc.ABC):
+class Task[StateT: Stepped, BatchT, MetricsT, EvalMetricsT](abc.ABC):
     """A training problem: how to build state, take a step, and evaluate.
 
     Subclasses must be `@attrs.frozen(kw_only=True)`. The task is its own
@@ -22,12 +23,13 @@ class Task[StateT, BatchT, MetricsT, EvalMetricsT](abc.ABC):
     `jaxlit.data.Data`, joined to the task by `ExperimentConfig`, so one task
     trains on any data that yields its batch type.
 
-    Step methods -- `init`, `train_step`, `eval_step`, `step_of` -- are pure
+    Step methods -- `init`, `train_step`, `eval_step` -- are pure
     and jit-safe: no I/O, no python side effects, no branching on array
     values. The framework jits and scans them; it never calls them eagerly
     on a hot path.
     """
 
+    @property
     def learning_rate(self) -> optax.Schedule | None:
         """The learning rate by step, logged as `train/learning_rate`.
 
@@ -93,14 +95,3 @@ class Task[StateT, BatchT, MetricsT, EvalMetricsT](abc.ABC):
           The summary, or None to log none.
         """
         return None
-
-    @abc.abstractmethod
-    def step_of(self, state: StateT) -> jax.Array:
-        """The number of `train_step` calls `state` has seen; the loop resumes here.
-
-        Args:
-          state: a training state.
-
-        Returns:
-          Scalar int step count.
-        """
