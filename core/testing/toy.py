@@ -222,7 +222,7 @@ def eval_batches(set_: ToyBatch, size: int) -> tuple[ToyBatch, ...]:
     """
     n = np.shape(set_.x)[0]
     return tuple(
-        jax.tree.map(lambda a: a[i : i + size], set_) for i in range(0, n, size)
+        jax.tree.map(lambda a, i=i: a[i : i + size], set_) for i in range(0, n, size)
     )
 
 

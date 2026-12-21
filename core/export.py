@@ -56,8 +56,8 @@ def to_plain(value: object) -> object:
     Returns:
       Nested dicts, lists and scalars.
     """
-    if attrs.has(type(value)):
-        fields = attrs.fields(type(value))
+    if attrs.has(cls := type(value)):
+        fields = attrs.fields(cls)
         plain: dict[str, object] = {KIND_KEY: type(value).__name__}
         plain.update((f.name, to_plain(getattr(value, f.name))) for f in fields)
         return plain
@@ -67,7 +67,7 @@ def to_plain(value: object) -> object:
         case pathlib.Path():
             return str(value)
         case tuple() | list():
-            return [to_plain(x) for x in value]  # pyright: ignore[reportUnknownVariableType]
+            return [to_plain(x) for x in value]
         case bool() | int() | float() | str() | None:
             return value
         case _:
@@ -155,7 +155,7 @@ class CsvWriter:
           images: `(name, image)` pairs; image `(h, w, c)`, c in {1, 3}, float in
             [0, 1] or uint8.
         """
-        return None
+        return
 
     def write_figures(self, step: int, figures: Figures) -> None:
         """Skipped: the CSV holds scalars only.
@@ -164,7 +164,7 @@ class CsvWriter:
           step: the training step the figures belong to.
           figures: `(name, figure)` pairs.
         """
-        return None
+        return
 
     def flush(self) -> None:
         """Rewrite the whole CSV from the buffered records, atomically."""

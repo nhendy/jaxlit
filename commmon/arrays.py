@@ -13,16 +13,15 @@ from typing import Any, cast
 
 import eincheck
 import jax
-import jaxtyping as jt
 import numpy as np
 from numpy import typing as npt
 
 from commmon import batched
-from commmon.array_module import xnp_for
+from commmon.array_module import Array, xnp_for
 
 
 @eincheck.check_func("_ *rest, -> _ *rest")
-def pad_to(array: jt.ArrayLike, size: int) -> jt.ArrayLike:
+def pad_to(array: Array, size: int) -> Array:
     """Zero-pad (or truncate) the leading axis to exactly `size`.
 
     The trailing shape is preserved, which is what makes this safe to apply to
@@ -54,7 +53,7 @@ def pad_to(array: jt.ArrayLike, size: int) -> jt.ArrayLike:
 
 
 @eincheck.check_func("*batch, *batch -> *batch")
-def zero_invalid(array: jt.ArrayLike, valid: jt.ArrayLike) -> jt.ArrayLike:
+def zero_invalid(array: Array, valid: Array) -> Array:
     """Zero every entry where `valid` is False, preserving dtype.
 
     Invalid entries are masked everywhere downstream, so their contents are
@@ -77,7 +76,7 @@ def zero_invalid(array: jt.ArrayLike, valid: jt.ArrayLike) -> jt.ArrayLike:
 
 
 @eincheck.check_func("*batch n_features, *batch -> *batch n_features")
-def zero_invalid_points(array: jt.ArrayLike, valid: jt.ArrayLike) -> jt.ArrayLike:
+def zero_invalid_points(array: Array, valid: Array) -> Array:
     """`zero_invalid` for arrays with one trailing feature axis.
 
     The mask is per-point; the feature axis is zeroed as a unit, so a masked
@@ -95,7 +94,7 @@ def zero_invalid_points(array: jt.ArrayLike, valid: jt.ArrayLike) -> jt.ArrayLik
 
 
 @eincheck.check_func("-> _")
-def prefix_mask(num_true: int, size: int, *, xnp=np) -> jt.ArrayLike:
+def prefix_mask(num_true: int, size: int, *, xnp=np) -> Array:
     """Boolean mask with the first `num_true` entries set.
 
     The companion to `pad_to`: padding appends at the end, so a valid-row mask is

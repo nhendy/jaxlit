@@ -42,6 +42,7 @@ def run_with_devices(target: str, out: str, devices: int, timeout: float = 600) 
         [sys.executable, "-m", "core.testing.multidevice", target, out],
         env=env,
         capture_output=True,
+        check=False,
         text=True,
         timeout=timeout,
     )

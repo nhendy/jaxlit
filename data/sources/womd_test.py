@@ -16,6 +16,11 @@ import sys
 import numpy as np
 import pytest
 
+# The protobuf stubs are kept out of git; without them there is nothing to test.
+pytest.importorskip(
+    "data.sources._womd_proto", reason="WOMD protobuf stubs are not checked in"
+)
+
 from data.schema import Scenario, decode_scenario_id
 from data.sources._tfrecord import read_records, write_records
 from data.sources._womd_proto import scenario_pb2
@@ -183,6 +188,7 @@ def test_survives_the_transform_chain(scenario: Scenario) -> None:
 
 @needs_real
 def test_real_shard_parses() -> None:
+    assert REAL_SHARD is not None
     scenarios = list(iter_shard(REAL_SHARD))
     assert len(scenarios) > 100
     for s in scenarios[:20]:
@@ -197,6 +203,7 @@ def test_real_budgets_are_adequate() -> None:
     budget = DEFAULT_BUDGETS["womd"]
     over_agents = over_map = 0
     total = 0
+    assert REAL_SHARD is not None
     for s in iter_shard(REAL_SHARD):
         total += 1
         over_agents += np.asarray(s.agents.position).shape[0] > budget.max_agents

@@ -141,7 +141,7 @@ class WandbWriter:
     def flush(self) -> None:
         """Nothing to do: W&B streams in the background."""
         # W&B streams in the background; `finish` runs at interpreter exit.
-        return None
+        return
 
 
 def _for_wandb(image: np.ndarray) -> np.ndarray:

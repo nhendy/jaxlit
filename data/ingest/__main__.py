@@ -22,7 +22,7 @@ from etils import epath
 
 from data.ingest.writer import read_shards, write_shards
 from data.schema import Scenario
-from data.sources import argoverse, womd
+from data.sources import argoverse
 from data.specs import ALL_SPECS, DatasetSpec
 
 _DATASET = flags.DEFINE_enum(
@@ -65,6 +65,10 @@ def _source(dataset: str) -> tuple[DatasetSpec, ScenarioReader]:
             pathlib.Path(src), spec, worker_index=index, num_workers=count
         )
     if dataset == "womd":
+        # Imported here: its protobuf stubs are kept out of git, so a checkout
+        # without them can still ingest the other datasets.
+        from data.sources import womd
+
         # Records are packed into shards, so a worker still reads them all and
         # keeps its share.
         return spec, lambda src, spec, index, count: _shard(
@@ -152,7 +156,7 @@ def main(argv: list[str]) -> None:
         raise app.UsageError(f"--src is not a directory: {src}")
     # Output always stages locally: ArrayRecordWriter is a C++ extension that
     # writes local files. rclone moves it to object storage afterwards.
-    out = epath.Path(_OUT.value).expanduser()
+    out = pathlib.Path(_OUT.value).expanduser()
 
     spec, read = _source(_DATASET.value)
     num_workers, worker_index = _NUM_WORKERS.value, _WORKER_INDEX.value
@@ -185,7 +189,7 @@ def main(argv: list[str]) -> None:
     )
     elapsed = time.perf_counter() - started
 
-    written = sum(p.stat().length for p in paths)
+    written = sum(p.stat().st_size for p in paths)
     logging.info(
         "wrote %d shards, %.1f MB, in %.1fs",
         len(paths),

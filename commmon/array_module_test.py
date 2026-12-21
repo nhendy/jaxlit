@@ -46,7 +46,7 @@ def test_non_arrays_raise(value: object) -> None:
       value: a python value that is not an array.
     """
     with pytest.raises(TypeError, match="Cannot infer the numpy module"):
-        xnp_for(value)  # pyright: ignore[reportArgumentType]
+        xnp_for(value)  # ty: ignore[invalid-argument-type]
 
 
 @pytest.mark.parametrize("value", NON_ARRAYS, ids=lambda v: type(v).__name__)
@@ -61,4 +61,4 @@ def test_non_arrays_raise_after_an_array(
       value: a python value that is not an array.
     """
     with pytest.raises(TypeError, match="Cannot infer the numpy module"):
-        xnp_for(first, value)  # pyright: ignore[reportArgumentType]
+        xnp_for(first, value)  # ty: ignore[invalid-argument-type]

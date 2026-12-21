@@ -5,6 +5,7 @@ The CLI is exercised through a subprocess rather than by calling `main()`:
 the Grain-flags problem it sidesteps only shows up when absl actually runs.
 """
 
+import importlib.util
 import pathlib
 import subprocess
 import sys
@@ -124,6 +125,7 @@ def _run_cli(*args: str) -> subprocess.CompletedProcess:
         [sys.executable, "-m", "data.ingest", *args],
         cwd=REPO_ROOT,
         capture_output=True,
+        check=False,
         text=True,
     )
 
@@ -198,6 +200,10 @@ def test_cli_names_the_unwritten_adapter(tmp_path: pathlib.Path) -> None:
     assert "step 6" in result.stderr
 
 
+@pytest.mark.skipif(
+    importlib.util.find_spec("data.sources._womd_proto") is None,
+    reason="WOMD protobuf stubs are not checked in",
+)
 def test_cli_womd_reports_a_missing_shard_clearly(tmp_path: pathlib.Path) -> None:
     """WOMD is implemented now, so an empty dir is a data problem, not a
     not-implemented one -- and the message should name the expected filenames."""

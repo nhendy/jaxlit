@@ -60,7 +60,7 @@ def test_scalars_images_and_config_reach_the_run(tmp_path: pathlib.Path) -> None
 
     assert wb.run.summary["train/loss"] == 1.5
     assert wb.run.summary["eval/acc"] == 0.5
-    assert "samples" in wb.run.summary.keys()
+    assert "samples" in wb.run.summary.keys()  # noqa: SIM118 -- Summary has no __contains__
     # Nested config, with the union choice named, as in config.yaml.
     assert wb.run.config["optim"]["optimizer"]["kind"] == "Sgd"
     assert (tmp_path / RUN_ID_FILE).read_text() == wb.run.id
@@ -109,5 +109,5 @@ def test_figures_are_logged_interactive(tmp_path: pathlib.Path) -> None:
     )
     writer.write_figures(1, [("fig", go.Figure([go.Scatter(x=[0, 1], y=[0, 1])]))])
     writer.write_scalars(2, [("x", 1.0)])  # commits step 1
-    assert "fig" in writer.run.summary.keys()
+    assert "fig" in writer.run.summary.keys()  # noqa: SIM118 -- Summary has no __contains__
     writer.run.finish()

@@ -1,7 +1,7 @@
 """Test fixture helpers."""
 
 from collections.abc import Callable, Mapping, Sequence
-from typing import Any
+from typing import Any, Literal
 
 import pytest
 
@@ -10,7 +10,7 @@ def parameterized_fixture(
     fn: Callable[[], Sequence[Any] | Mapping[Any, Any]] | None = None,
     /,
     *,
-    scope: str = "function",
+    scope: Literal["session", "package", "module", "class", "function"] = "function",
     name: str | None = None,
 ) -> Any:
     """Turn a collection-returning function into a fixture parametrized over it.
@@ -71,12 +71,11 @@ def parameterized_fixture(
         else:
             ids, values = None, list(result)
 
+        fn_name = getattr(fn, "__name__", repr(fn))
         if not values:
             # params=range(0) makes pytest silently *skip* every dependent test
             # rather than fail, which hides a broken generator behind a green run.
-            raise ValueError(
-                f"@parameterized_fixture: {fn.__name__}() returned no values"
-            )
+            raise ValueError(f"@parameterized_fixture: {fn_name}() returned no values")
 
         def _fixture(request: pytest.FixtureRequest) -> Any:
             """The value for the current parametrization.
@@ -87,12 +86,13 @@ def parameterized_fixture(
             Returns:
               The element at that index.
             """
-            return values[request.param_index]
+            # Set on the SubRequest pytest passes to a parametrized fixture.
+            return values[request.param_index]  # ty: ignore[missing-attribute]
 
-        _fixture.__name__ = fn.__name__
+        _fixture.__name__ = fn_name
         _fixture.__doc__ = fn.__doc__
         return pytest.fixture(
-            params=range(len(values)), ids=ids, scope=scope, name=name or fn.__name__
+            params=range(len(values)), ids=ids, scope=scope, name=name or fn_name
         )(_fixture)
 
     return deco if fn is None else deco(fn)

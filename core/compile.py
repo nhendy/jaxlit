@@ -97,7 +97,7 @@ def compile_train[StateT, BatchT, MetricsT: Metrics](
         """
         outs: list[MetricsT] = []
         for i in range(steps_per_call):
-            state, m = step(state, jax.tree.map(lambda x: x[i], batches))
+            state, m = step(state, jax.tree.map(lambda x, i=i: x[i], batches))
             outs.append(m)
         stacked = jax.tree.map(lambda *xs: jnp.stack(xs), *outs)
         return state, metrics_lib.reduce_stacked(stacked)

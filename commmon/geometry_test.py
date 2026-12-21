@@ -5,6 +5,8 @@ round-trips are what actually break when a sign or a transpose is wrong, and
 they hold at every angle rather than the one that happened to be in the fixture.
 """
 
+import itertools
+
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -620,7 +622,7 @@ def test_chunking_beats_resampling_on_a_long_ring() -> None:
     ring = np.concatenate(
         [
             np.linspace(a, b, max(2, int(np.linalg.norm(b - a))), endpoint=False)
-            for a, b in zip(corners[:-1], corners[1:])
+            for a, b in itertools.pairwise(corners)
         ]
         + [corners[-1:]]
     )
@@ -721,7 +723,7 @@ def test_distance_is_rotation_invariant(points: np.ndarray, angle: np.float64) -
 def test_rotate_rejects_non_2d_points() -> None:
     """3D points are rejected by the shape check."""
     with pytest.raises(ValueError, match="dim"):
-        rotate(np.zeros((3, 3)), 0.1)
+        rotate(np.zeros((3, 3)), np.float64(0.1))
 
 
 def test_distance_to_rejects_bad_reference() -> None:
@@ -733,7 +735,7 @@ def test_distance_to_rejects_bad_reference() -> None:
 def test_transform_se2_rejects_bad_translation() -> None:
     """A `(3,)` translation is rejected by the shape check."""
     with pytest.raises(ValueError, match="translation"):
-        transform_se2(np.zeros((3, 2)), np.zeros(3), 0.1)
+        transform_se2(np.zeros((3, 2)), np.zeros(3), np.float64(0.1))
 
 
 # --- numpy / jax parity -------------------------------------------------------

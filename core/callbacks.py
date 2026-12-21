@@ -185,7 +185,7 @@ class Callback[StateT, MetricsT, CbStateT](abc.ABC):
           cb: this callback's state from `begin` or the previous call.
           state: the final train state.
         """
-        return None
+        return
 
 
 # --- Logging -----------------------------------------------------------------
@@ -412,7 +412,7 @@ class DataProgress[StateT, MetricsT](Callback[StateT, MetricsT, None]):
         Returns:
           None.
         """
-        return None
+        return
 
     def fire(
         self, cb: None, event: StepEvent[StateT, MetricsT]
@@ -685,7 +685,7 @@ class Checkpoint[StateT, MetricsT](Callback[StateT, MetricsT, None]):
         Returns:
           None.
         """
-        return None
+        return
 
     def fire(
         self, cb: None, event: StepEvent[StateT, MetricsT]

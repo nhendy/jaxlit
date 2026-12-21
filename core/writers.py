@@ -1,6 +1,3 @@
-# The generated tensorboard protos define their message classes at runtime,
-# so the type checker cannot see `summary_pb2.Summary` and friends.
-# pyright: reportAttributeAccessIssue=false
 """Metric writers. Values are `(name, value)` pairs, never dicts.
 
 Why not `clu.metric_writers`: importing anything under it runs the package
@@ -123,7 +120,7 @@ class LoggingWriter:
 
     def flush(self) -> None:
         """Nothing to flush."""
-        return None
+        return
 
 
 @attrs.frozen(kw_only=True)
@@ -211,7 +208,7 @@ class InMemoryWriter:
 
     def flush(self) -> None:
         """Nothing to flush."""
-        return None
+        return
 
 
 def to_uint8(image: np.ndarray) -> np.ndarray:
@@ -315,7 +312,7 @@ class TensorBoardWriter:
         """
         # TensorBoard has no interactive figure panel, and rasterizing plotly
         # needs kaleido and a headless Chrome. Images are the TensorBoard route.
-        return None
+        return
 
     def flush(self) -> None:
         """Flush the event file."""

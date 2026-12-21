@@ -697,7 +697,7 @@ def lift[**P, R](
                 out = _loop(body, mapped, batch)
             else:
                 raise TypeError(
-                    f"{function.__name__}: numpy batch {batch} needs "
+                    f"{getattr(function, '__name__', function)}: numpy batch {batch} needs "
                     "numpy=NumpyMode.LOOP (slow) or NumpyMode.VMAP (returns jax)"
                 )
             _check_outputs(out, specs.outputs, dims, batch)

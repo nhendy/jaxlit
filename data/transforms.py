@@ -20,6 +20,8 @@ eincheck specs -- so each stage is shape-validated on the way out with no extra
 code.
 """
 
+import dataclasses
+
 import attrs
 import eincheck
 import grain
@@ -58,7 +60,7 @@ class DecodeScenario(grain.transforms.Map):
 
 
 def _transform(
-    scenario: Scenario, translation: np.ndarray, angle: np.ndarray
+    scenario: Scenario, translation: np.ndarray, angle: np.ndarray | np.floating
 ) -> Scenario:
     """Apply one SE(2) to every spatial field, agents and map alike.
 
@@ -70,8 +72,10 @@ def _transform(
     agent_valid = np.asarray(agents.valid)
     map_valid = np.asarray(vmap.valid)
 
-    return scenario.replace(
-        agents=agents.replace(
+    return dataclasses.replace(
+        scenario,
+        agents=dataclasses.replace(
+            agents,
             position=arrays.zero_invalid_points(
                 geometry.transform_se2(agents.position, translation, angle),
                 agent_valid,
@@ -83,7 +87,8 @@ def _transform(
                 geometry.wrap_angle(np.asarray(agents.heading) + angle), agent_valid
             ),
         ),
-        vector_map=vmap.replace(
+        vector_map=dataclasses.replace(
+            vmap,
             points=arrays.zero_invalid_points(
                 geometry.transform_se2(vmap.points, translation, angle), map_valid
             ),
@@ -144,8 +149,10 @@ class Resample(grain.transforms.Map):
     def map(self, scenario: Scenario) -> Scenario:
         keep = np.asarray(self.window.indices(scenario.spec))
         agents = scenario.agents
-        return scenario.replace(
-            agents=agents.replace(
+        return dataclasses.replace(
+            scenario,
+            agents=dataclasses.replace(
+                agents,
                 position=np.asarray(agents.position)[:, keep],
                 heading=np.asarray(agents.heading)[:, keep],
                 velocity=np.asarray(agents.velocity)[:, keep],
@@ -167,7 +174,8 @@ class DropMap(grain.transforms.Map):
 
     def map(self, scenario: Scenario) -> Scenario:
         s = scenario.spec.max_points
-        return scenario.replace(
+        return dataclasses.replace(
+            scenario,
             vector_map=VectorMap(
                 points=np.zeros((0, s, 2), dtype=np.float32),
                 types=np.zeros((0,), dtype=np.int32),
@@ -292,7 +300,8 @@ class PadAndMask(grain.transforms.Map):
             }
         )
 
-        out = scenario.replace(
+        out = dataclasses.replace(
+            scenario,
             agents=padded_agents,
             vector_map=padded_map,
             agent_mask=arrays.prefix_mask(len(keep), budget.max_agents),

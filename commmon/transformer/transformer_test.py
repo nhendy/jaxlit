@@ -218,9 +218,10 @@ def test_patterns_match_a_loop(pattern: Pattern) -> None:
             case Different(on=on):
                 want = _scalar(k, on, j) != _scalar(q, on, i)
             case Within(radius=radius):
-                d = np.hypot(
-                    *(_scalar(q, c, i) - _scalar(k, c, j) for c in list(Coordinate)[:2])
+                dx, dy = (
+                    _scalar(q, c, i) - _scalar(k, c, j) for c in list(Coordinate)[:2]
                 )
+                d = np.hypot(dx, dy)
                 want = d <= radius
         assert got[i, j] == want, (i, j)
 
@@ -302,9 +303,9 @@ def test_nothing_to_attend_to_is_a_zero_update() -> None:
         model = config.make(D_MODEL)
         params = model.init(jax.random.key(0), tokens, empty, train=False)
         assert not np.asarray(model.apply(params, tokens, empty, train=False)).any()
-        grads = jax.grad(lambda p: model.apply(p, tokens, empty, train=False).sum())(
-            params
-        )
+        grads = jax.grad(
+            lambda p, model=model: model.apply(p, tokens, empty, train=False).sum()
+        )(params)
         assert all(np.isfinite(g).all() for g in jax.tree.leaves(grads))
 
 
@@ -350,7 +351,7 @@ def test_over_an_axis_is_masked_joint_attention(
         )
     )
     params = over.make().init(jax.random.key(0), TOKENS, train=False)
-    a, b = (c.make().apply(params, TOKENS, train=False).feature for c in (over, masked))
+    a, b = (c.make().apply(params, TOKENS, train=False).feature for c in (over, masked))  # ty: ignore[missing-union-attribute]
     np.testing.assert_allclose(a, b, atol=1e-5)
 
 
@@ -407,7 +408,8 @@ def test_any_number_of_batch_dims(batch: tuple[int, ...]) -> None:
     reshaped = jax.tree.map(
         lambda x: x.reshape(*batch, *x.shape[1:]), (tokens, context)
     )
-    got = model.apply(params, *reshaped, train=False)
+    # Linen's `apply` is typed as maybe returning `(out, mutated)`; it does not here.
+    got: Any = model.apply(params, *reshaped, train=False)
     np.testing.assert_allclose(
         got.feature, want.feature.reshape(got.feature.shape), atol=1e-5
     )
@@ -432,7 +434,7 @@ def test_factorized_attention_reaches_everything_in_two_hops() -> None:
         model = config.make()
         params = model.init(jax.random.key(0), tokens, train=False)
         x = dataclasses.replace(tokens, feature=tokens.feature.at[0, 0, 0].add(3.0))
-        a, b = (model.apply(params, t, train=False).feature for t in (tokens, x))
+        a, b = (model.apply(params, t, train=False).feature for t in (tokens, x))  # ty: ignore[missing-union-attribute]
         return np.asarray(jnp.abs(a - b).max(axis=-1) > 1e-6)
 
     only_time = reach(_transformer(time))
@@ -470,7 +472,7 @@ def test_architectures_train(architecture: TransformerConfig, dtype: jnp.dtype) 
         Returns:
           The scalar.
         """
-        y = model.apply(p, TOKENS, CONTEXT, train=True).feature.astype(jnp.float32)
+        y = model.apply(p, TOKENS, CONTEXT, train=True).feature.astype(jnp.float32)  # ty: ignore[missing-union-attribute]
         return (y * jnp.arange(y.size).reshape(y.shape) / y.size).sum()
 
     grads = jax.tree_util.tree_leaves_with_path(jax.jit(jax.grad(loss))(params))
@@ -619,6 +621,7 @@ def test_fused_attention_rejects_a_mask_of_another_size(mask: tuple[int, ...]) -
 def test_xy_has_the_tokens_batch_dims() -> None:
     """`xy` is the first two entries of `pose`, on any grid."""
     position = TOKENS.position
+    assert position.pose is not None
     np.testing.assert_array_equal(position.xy, position.pose[..., :2])
 
 
