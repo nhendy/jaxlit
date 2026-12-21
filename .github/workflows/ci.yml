@@ -43,7 +43,7 @@ jobs:
         with:
           enable-cache: true
       # ty resolves imports against the installed packages, so it needs them all.
-      - run: uv sync --locked --extra viz
+      - run: uv sync --locked --extra all
       - name: ty check
         run: uv run --no-sync ty check --output-format=github --error-on-warning
 
@@ -56,7 +56,7 @@ jobs:
       - uses: astral-sh/setup-uv@v10.4.2
         with:
           enable-cache: true
-      - run: uv sync --locked --extra viz
+      - run: uv sync --locked --extra all
       - name: pytest
         # No report here: the steps below print it, and `fail_under` in
         # pyproject.toml decides pass or fail.
@@ -77,12 +77,17 @@ jobs:
           enable-cache: true
       - name: uv build
         run: uv build
-      # A fresh venv with only what the wheel declares: catches a module that
+      # Fresh venvs with only what the wheel declares: catches a module that
       # imports an undeclared dependency or a file the wheel does not ship.
-      - name: install the wheel in a clean venv
-        run: |
-          uv venv /tmp/wheel --python 3.12
-          uv pip install --python /tmp/wheel dist/*.whl
-      - name: import every module
+      - name: plain install imports, without the extras
         working-directory: /tmp
-        run: /tmp/wheel/bin/python -I "$GITHUB_WORKSPACE/scripts/check_wheel.py"
+        run: |
+          uv venv /tmp/core --python 3.12
+          uv pip install --python /tmp/core "$GITHUB_WORKSPACE"/dist/*.whl
+          /tmp/core/bin/python -I "$GITHUB_WORKSPACE/scripts/check_wheel.py" core
+      - name: install with every extra imports everything
+        working-directory: /tmp
+        run: |
+          uv venv /tmp/all --python 3.12
+          uv pip install --python /tmp/all "$(ls "$GITHUB_WORKSPACE"/dist/*.whl)[all]"
+          /tmp/all/bin/python -I "$GITHUB_WORKSPACE/scripts/check_wheel.py" all

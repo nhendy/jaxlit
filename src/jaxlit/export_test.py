@@ -1,11 +1,14 @@
 import csv
 import pathlib
 
+import pytest
 import yaml
 
+from jaxlit import export
 from jaxlit.config import ExperimentConfig, LoopConfig
 from jaxlit.export import CsvWriter, run_writer, to_plain
 from jaxlit.optim import AdamW, Constant, OptimConfig
+from jaxlit.writers import TensorBoardWriter
 
 
 def test_config_yaml_names_union_choices(tmp_path: pathlib.Path) -> None:
@@ -51,3 +54,30 @@ def test_csv_is_sparse_and_survives_resume(tmp_path: pathlib.Path) -> None:
     assert rows[0] == {"step": "10", "eval/acc": "", "train/loss": "2"}
     assert rows[1]["eval/acc"] == "0.5"
     assert rows[2]["train/loss"] == "0.5"
+
+
+@pytest.mark.parametrize("tensorboard", [True, False])
+def test_tensorboard_only_when_installed(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, tensorboard: bool
+) -> None:
+    """`run_writer` writes event files only when the tensorboard extra is present.
+
+    Args:
+      tmp_path: the run's workdir.
+      monkeypatch: pretends tensorboard is missing.
+      tensorboard: whether it is installed, as far as `run_writer` can tell.
+    """
+    monkeypatch.setattr(export, "available", lambda module: tensorboard)
+    cfg = ExperimentConfig(
+        task=LoopConfig(num_steps=10),
+        loop=LoopConfig(num_steps=10),
+        optim=OptimConfig(optimizer=AdamW(lr=Constant(value=1e-3))),
+        workdir=tmp_path,
+    )
+    writer = run_writer(cfg)
+    writer.write_scalars(1, [("train/loss", 1.0)])
+    writer.flush()
+    kinds = {type(w) for w in writer.writers}
+    assert (TensorBoardWriter in kinds) == tensorboard
+    assert (tmp_path / "logs").exists() == tensorboard
+    assert (tmp_path / "metrics.csv").exists()

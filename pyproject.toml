@@ -4,6 +4,9 @@ version = "0.1.0"
 description = "A typed, Lightning-style training framework for JAX."
 readme = "README.md"
 requires-python = ">=3.12"
+# The core: Task, fit, callbacks, hooks, sharding, checkpoints, and logs to
+# stdout and CSV. Everything heavier is an extra, imported lazily with an error
+# that names it (`jaxlit._extras.require`).
 dependencies = [
     "absl-py>=2.5.0",
     "attrs>=26.1.0",
@@ -11,28 +14,41 @@ dependencies = [
     "eincheck>=0.6.3",
     "etils>=1.14.0",
     "flax>=0.12.9",
-    "grain>=0.2.18",
     "jax>=0.11.1",
     "jaxtyping>=0.3.4",
     "numpy>=2.5.2",
     "optax>=0.2.6",
     "orbax>=0.1.9",
     "pillow>=12.3.0",
-    "plotly>=7.1.0",
-    "protobuf>=7.36.1",
-    "pyarrow>=25.0.1",
     "pyyaml>=6.0.2",
-    "tabulate>=0.10.0",
-    "tensorboard>=2.20.0",
-    "wandb>=0.31.0",
 ]
 
 [project.optional-dependencies]
+# `TensorBoardWriter`; `run_writer` adds it whenever this is installed.
+tensorboard = [
+    "tensorboard>=2.20.0",
+]
+# `WandbWriter` and the `--wandb_*` flags.
+wandb = [
+    "wandb>=0.31.0",
+]
+# Grain input pipelines, as `examples/mnist` uses.
+grain = [
+    "grain>=0.2.18",
+]
+# `jaxlit.av`: AV2, WOMD and nuScenes ingest and pipelines.
+av = [
+    "grain>=0.2.18",
+    "protobuf>=7.36.1",
+    "pyarrow>=25.0.1",
+]
+# Scenario plots and the AV2 map API.
 viz = [
     "av2>=0.3.6",
     "kaleido>=1.4.0",
     "plotly>=7.1.0",
     "streamlit>=1.64.0",
+    "tabulate>=0.10.0",
 ]
 # `jaxlit.testing.fixtures` builds pytest fixtures.
 testing = [
@@ -40,6 +56,10 @@ testing = [
 ]
 gpu = [
     "jax[cuda12]==0.11.1 ; sys_platform == 'linux'",
+]
+# Everything but the GPU build.
+all = [
+    "jaxlit[tensorboard,wandb,grain,av,viz,testing]",
 ]
 
 [build-system]

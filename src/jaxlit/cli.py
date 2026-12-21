@@ -1,4 +1,10 @@
-"""Flags every entry point shares for joining a multi-host job.
+"""Every command-line flag jaxlit defines, and only here.
+
+Library modules never define flags: importing jaxlit must not add flags to a
+user's program. Entry points import this module and read the flags through
+the `*_from_flags` functions.
+
+Joining a multi-host job:
 
     # one host, all local GPUs: nothing to pass
     python -m examples.mnist.main --workdir=...
@@ -11,7 +17,14 @@
     XLA_FLAGS=--xla_force_host_platform_device_count=2 python -m examples.mnist.main \
         --workdir=... --coordinator=localhost:1234 --num_processes=2 \
         --process_id=0 --cpu_collectives=gloo
+
+Logging to Weights & Biases (needs the `wandb` extra):
+
+    python -m examples.mnist.main --workdir=... --wandb_project=jaxlit
+    python -m examples.mnist.main --workdir=... --wandb_project=jaxlit --wandb_mode=offline
 """
+
+from collections.abc import Sequence
 
 from absl import flags
 
@@ -23,6 +36,7 @@ from jaxlit.distributed import (
     SingleProcess,
 )
 from jaxlit.shapes.checks import set_shape_checks
+from jaxlit.tracking import Mode, Wandb
 
 _CLUSTER_AUTO = flags.DEFINE_bool(
     "cluster_auto", False, "Join a cluster JAX can detect (SLURM, GKE, TPU)."
@@ -60,7 +74,7 @@ def shape_checks_from_flags() -> bool:
     return _SHAPE_CHECKS.value
 
 
-def from_flags() -> Launch:
+def launch_from_flags() -> Launch:
     """How this process joins the job, from the launch flags.
 
     --coordinator wins over --cluster_auto; with neither, the job is this one
@@ -87,3 +101,32 @@ def from_flags() -> Launch:
     if _CLUSTER_AUTO.value:
         return ClusterAuto()
     return SingleProcess()
+
+
+# --- Weights & Biases ---------------------------------------------------------
+
+_WANDB_PROJECT = flags.DEFINE_string(
+    "wandb_project", None, "Log to this W&B project. Unset: no W&B."
+)
+_WANDB_ENTITY = flags.DEFINE_string("wandb_entity", None, "W&B team or user.")
+_WANDB_GROUP = flags.DEFINE_string("wandb_group", None, "W&B group, e.g. a sweep name.")
+_WANDB_TAGS = flags.DEFINE_list("wandb_tags", [], "W&B tags.")
+_WANDB_MODE = flags.DEFINE_enum_class("wandb_mode", Mode.ONLINE, Mode, "W&B mode.")
+
+
+def wandb_from_flags() -> Wandb | None:
+    """W&B options from the `--wandb_*` flags.
+
+    Returns:
+      The options, or None if `--wandb_project` is unset.
+    """
+    if _WANDB_PROJECT.value is None:
+        return None
+    tags: Sequence[str] = _WANDB_TAGS.value
+    return Wandb(
+        project=_WANDB_PROJECT.value,
+        entity=_WANDB_ENTITY.value,
+        group=_WANDB_GROUP.value,
+        tags=tuple(tags),
+        mode=_WANDB_MODE.value,
+    )

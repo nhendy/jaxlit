@@ -9,7 +9,12 @@ callbacks, and the models and data pipelines built on them.
 
 ```sh
 uv add "jaxlit @ git+https://github.com/nhendy/jaxlit"
+# with extras: tensorboard, wandb, grain, av, viz, testing, gpu, or all
+uv add "jaxlit[tensorboard,wandb] @ git+https://github.com/nhendy/jaxlit"
 ```
+
+The plain install logs to stdout and CSV. An extra adds what its name says;
+using a feature whose extra is missing raises an `ImportError` naming it.
 
 The package lives in `src/jaxlit/`; `examples/mnist` shows a complete task.
 

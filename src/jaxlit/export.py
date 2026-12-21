@@ -22,8 +22,10 @@ from typing import Any, cast
 
 import attrs
 import yaml
+from absl import logging
 
 from jaxlit import distributed, tracking
+from jaxlit._extras import available
 from jaxlit.config import ExperimentConfig
 from jaxlit.writers import (
     Figures,
@@ -188,8 +190,9 @@ def run_writer(
 ) -> MultiWriter:
     """The run's writers, set up for the primary process.
 
-    Log lines, TensorBoard under `<workdir>/logs`, and an mlcompare run at
-    `<workdir>`. Writes the config now, so the run shows up before step one.
+    Log lines and an mlcompare run at `<workdir>`, plus TensorBoard under
+    `<workdir>/logs` when the `tensorboard` extra is installed. Writes the
+    config now, so the run shows up before step one.
 
     `wandb` adds a W&B run with the same config. Like the files, it comes from
     the primary process only; the others just log, so N hosts sharing a
@@ -207,9 +210,12 @@ def run_writer(
     write_config(config.workdir, config)
     writers: list[MetricWriter] = [
         LoggingWriter(),
-        TensorBoardWriter.create(config.workdir / "logs"),
         CsvWriter.create(config.workdir / METRICS_FILE),
     ]
+    if available("tensorboard"):
+        writers.append(TensorBoardWriter.create(config.workdir / "logs"))
+    else:
+        logging.info("tensorboard not installed; no event files (jaxlit[tensorboard])")
     if wandb is not None:
         writers.append(
             tracking.WandbWriter.create(

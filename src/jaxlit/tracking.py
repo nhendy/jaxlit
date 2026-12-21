@@ -8,18 +8,19 @@ image reaches all three.
 
     python -m examples.mnist.main --workdir=... --wandb_project=jaxlit
     python -m examples.mnist.main --workdir=... --wandb_project=jaxlit --wandb_mode=offline
+
+Needs the `wandb` extra (`pip install jaxlit[wandb]`) only to log; the options
+here import without it. The `--wandb_*` flags live in `jaxlit.cli`.
 """
 
 import enum
 import pathlib
-from collections.abc import Sequence
 from typing import Any
 
 import attrs
 import numpy as np
-import wandb
-from absl import flags
 
+from jaxlit._extras import require
 from jaxlit.writers import Figures, Images, Scalars, to_uint8
 
 # The id of the W&B run that logs this workdir. Kept beside the checkpoints so
@@ -87,6 +88,7 @@ class WandbWriter:
         workdir.mkdir(parents=True, exist_ok=True)
         id_file = workdir / RUN_ID_FILE
         run_id = id_file.read_text().strip() if id_file.exists() else None
+        wandb = require("wandb", extra="wandb")
         run = wandb.init(
             project=options.project,
             entity=options.entity,
@@ -120,6 +122,7 @@ class WandbWriter:
           images: `(name, image)` pairs; image `(h, w, c)`, c in {1, 3}, float in
             [0, 1] or uint8.
         """
+        wandb = require("wandb", extra="wandb")
         self.run.log(
             {name: wandb.Image(_for_wandb(image)) for name, image in images},
             step=step,
@@ -134,6 +137,7 @@ class WandbWriter:
         """
         # wandb.Plotly keeps the figure interactive: zoom, pan and hover in
         # the W&B panel, not a screenshot.
+        wandb = require("wandb", extra="wandb")
         self.run.log(
             {name: wandb.Plotly(figure) for name, figure in figures}, step=step
         )
@@ -155,32 +159,3 @@ def _for_wandb(image: np.ndarray) -> np.ndarray:
     """
     pixels = to_uint8(image)
     return pixels[..., 0] if pixels.shape[-1] == 1 else pixels
-
-
-# --- flags ------------------------------------------------------------------
-
-_PROJECT = flags.DEFINE_string(
-    "wandb_project", None, "Log to this W&B project. Unset: no W&B."
-)
-_ENTITY = flags.DEFINE_string("wandb_entity", None, "W&B team or user.")
-_GROUP = flags.DEFINE_string("wandb_group", None, "W&B group, e.g. a sweep name.")
-_TAGS = flags.DEFINE_list("wandb_tags", [], "W&B tags.")
-_MODE = flags.DEFINE_enum_class("wandb_mode", Mode.ONLINE, Mode, "W&B mode.")
-
-
-def from_flags() -> Wandb | None:
-    """W&B options from the `--wandb_*` flags.
-
-    Returns:
-      The options, or None if `--wandb_project` is unset.
-    """
-    if _PROJECT.value is None:
-        return None
-    tags: Sequence[str] = _TAGS.value
-    return Wandb(
-        project=_PROJECT.value,
-        entity=_ENTITY.value,
-        group=_GROUP.value,
-        tags=tuple(tags),
-        mode=_MODE.value,
-    )

@@ -10,14 +10,18 @@ import io
 import pathlib
 import time
 from collections.abc import Iterable
-from typing import Any, Protocol
+from types import ModuleType
+from typing import TYPE_CHECKING, Any, Protocol
 
 import attrs
 import numpy as np
 from absl import logging
 from PIL import Image
-from tensorboard.compat.proto import event_pb2, summary_pb2
-from tensorboard.summary.writer.event_file_writer import EventFileWriter
+
+from jaxlit._extras import require
+
+if TYPE_CHECKING:
+    from tensorboard.summary.writer.event_file_writer import EventFileWriter
 
 type Scalars = Iterable[tuple[str, float]]
 # `(name, image)` with image `(h, w, c)`, c in {1, 3}, float in [0, 1] or uint8.
@@ -242,12 +246,27 @@ def _png(image: np.ndarray) -> bytes:
     return buffer.getvalue()
 
 
+def _protos() -> tuple[ModuleType, ModuleType]:
+    """TensorBoard's event and summary protos; needs the `tensorboard` extra.
+
+    Returns:
+      `(event_pb2, summary_pb2)`.
+    """
+    return (
+        require("tensorboard.compat.proto.event_pb2", extra="tensorboard"),
+        require("tensorboard.compat.proto.summary_pb2", extra="tensorboard"),
+    )
+
+
 @attrs.frozen
 class TensorBoardWriter:
-    """Event files TensorBoard reads, written without TensorFlow."""
+    """Event files TensorBoard reads, written without TensorFlow.
+
+    Needs the `tensorboard` extra: `pip install jaxlit[tensorboard]`.
+    """
 
     # The event file.
-    writer: EventFileWriter
+    writer: "EventFileWriter"
 
     @classmethod
     def create(cls, logdir: pathlib.Path) -> "TensorBoardWriter":
@@ -259,16 +278,20 @@ class TensorBoardWriter:
         Returns:
           The writer.
         """
+        events = require(
+            "tensorboard.summary.writer.event_file_writer", extra="tensorboard"
+        )
         logdir.mkdir(parents=True, exist_ok=True)
-        return cls(EventFileWriter(str(logdir)))
+        return cls(events.EventFileWriter(str(logdir)))
 
-    def _write(self, step: int, values: list[summary_pb2.Summary.Value]) -> None:
+    def _write(self, step: int, values: list[Any]) -> None:
         """Write one event holding `values` at `step`.
 
         Args:
           step: the training step.
           values: summary values to put in the event.
         """
+        event_pb2, summary_pb2 = _protos()
         summary = summary_pb2.Summary(value=values)
         self.writer.add_event(
             event_pb2.Event(wall_time=time.time(), step=step, summary=summary)
@@ -281,6 +304,7 @@ class TensorBoardWriter:
           step: the training step the values belong to.
           scalars: `(name, value)` pairs.
         """
+        _, summary_pb2 = _protos()
         self._write(
             step,
             [summary_pb2.Summary.Value(tag=n, simple_value=v) for n, v in scalars],
@@ -294,6 +318,7 @@ class TensorBoardWriter:
           images: `(name, image)` pairs; image `(h, w, c)`, c in {1, 3}, float in
             [0, 1] or uint8.
         """
+        _, summary_pb2 = _protos()
         values = []
         for name, image in images:
             h, w, c = image.shape
