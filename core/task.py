@@ -23,22 +23,44 @@ class Task[StateT, BatchT, MetricsT, EvalMetricsT](abc.ABC):
 
     @abc.abstractmethod
     def init(self, rng: PRNGKey, example: BatchT) -> StateT:
-        """Fresh state. `example` supplies shapes only; its values are unused."""
+        """Fresh state.
+
+        Args:
+          rng: key for parameter init and any other randomness in the state.
+          example: a batch; supplies shapes only, its values are unused.
+
+        Returns:
+          The step-0 state.
+        """
 
     @abc.abstractmethod
     def train_step(self, state: StateT, batch: BatchT) -> tuple[StateT, MetricsT]:
-        """One step of training."""
+        """One step of training.
+
+        Args:
+          state: the current state; its buffers may be donated.
+          batch: one global batch.
+
+        Returns:
+          `(state, metrics)`: the state after the step, and its training metrics.
+        """
 
     @abc.abstractmethod
     def eval_step(self, state: StateT, batch: BatchT, mask: jax.Array) -> EvalMetricsT:
         """Metrics for one eval batch. Merged across batches by the framework.
 
-        `mask` is `(b,)` bool: False rows are padding the framework added so
-        every device and every host sees equal-shaped batches
-        (`core.distributed.Partitioner.eval_batches`). Pass it to each clu
-        metric -- `Average.from_model_output(loss, mask=mask)` -- and eval
-        counts every real example exactly once. A leafless batch (`NoBatch`)
-        is never padded and gets a `(0,)` mask.
+        Args:
+          state: the state to evaluate; not modified.
+          batch: one global eval batch, possibly padded.
+          mask: `(b,)` bool: False rows are padding the framework added so every
+            device and every host sees equal-shaped batches
+            (`core.distributed.Partitioner.eval_batches`). Pass it to each clu
+            metric -- `Average.from_model_output(loss, mask=mask)` -- and eval
+            counts every real example exactly once. A leafless batch (`NoBatch`)
+            is never padded and gets a `(0,)` mask.
+
+        Returns:
+          This batch's metrics.
         """
 
     def describe(self, example: BatchT) -> str | None:
@@ -46,9 +68,22 @@ class Task[StateT, BatchT, MetricsT, EvalMetricsT](abc.ABC):
 
         Typically `self.model.tabulate(<model input built from example>)`. The
         default is nothing; parameter and FLOP totals are logged regardless.
+
+        Args:
+          example: a batch; supplies shapes only.
+
+        Returns:
+          The summary, or None to log none.
         """
         return None
 
     @abc.abstractmethod
     def step_of(self, state: StateT) -> jax.Array:
-        """The number of `train_step` calls `state` has seen; the loop resumes here."""
+        """The number of `train_step` calls `state` has seen; the loop resumes here.
+
+        Args:
+          state: a training state.
+
+        Returns:
+          Scalar int step count.
+        """

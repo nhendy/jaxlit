@@ -55,6 +55,11 @@ STOP_AT = 10
 
 
 def free_port() -> int:
+    """A localhost TCP port that was free a moment ago.
+
+    Returns:
+      The port number; another process could still take it before use.
+    """
     with socket.socket() as s:
         s.bind(("localhost", 0))
         return s.getsockname()[1]
@@ -63,7 +68,19 @@ def free_port() -> int:
 def launch(
     num_processes: int, workdir: pathlib.Path, timeout: float = 600
 ) -> list[str]:
-    """Run the job; returns each process's `.npz` path, in process order."""
+    """Run the job; returns each process's `.npz` path, in process order.
+
+    Args:
+      num_processes: processes to start, each faking `LOCAL_DEVICES` devices.
+      workdir: shared workdir; the `.npz` outputs go here too.
+      timeout: seconds to wait for each process.
+
+    Returns:
+      The output paths, process 0 first.
+
+    Raises:
+      RuntimeError: if any process exits non-zero; holds its output tail.
+    """
     port = free_port()
     env = {
         **os.environ,
@@ -105,7 +122,15 @@ def launch(
 
 
 def local_eval_rows(index: int, count: int) -> slice:
-    """Uneven on purpose: process 0 takes 24 of the 37 eval rows."""
+    """Uneven on purpose: process 0 takes 24 of the 37 eval rows.
+
+    Args:
+      index: this process's index.
+      count: number of processes; must be 2.
+
+    Returns:
+      This process's rows of the eval set.
+    """
     assert count == 2
     return slice(0, 24) if index == 0 else slice(24, None)
 
@@ -115,11 +140,28 @@ class StopOnOneProcess(Callback[toy.ToyState, toy.ToyMetrics, None]):
     """Asks to stop on process 1 only -- the loop must stop everywhere."""
 
     def begin(self, state: toy.ToyState) -> None:
+        """No state to keep.
+
+        Args:
+          state: the train state the loop starts from; unused.
+
+        Returns:
+          None.
+        """
         return None
 
     def fire(
         self, cb: None, event: StepEvent[toy.ToyState, toy.ToyMetrics]
     ) -> tuple[None, Control]:
+        """Vote to stop on process 1 once `STOP_AT` steps have run.
+
+        Args:
+          cb: unused; always None.
+          event: the loop iteration that triggered the firing.
+
+        Returns:
+          `(None, control)`: STOP on process 1 from `STOP_AT` on, else CONTINUE.
+        """
         stop = jax.process_index() == 1 and event.step >= STOP_AT
         return None, Control.STOP if stop else Control.CONTINUE
 
@@ -127,6 +169,19 @@ class StopOnOneProcess(Callback[toy.ToyState, toy.ToyMetrics, None]):
 def main(
     process_id: int, num_processes: int, port: int, workdir: str, out: str
 ) -> None:
+    """Worker entry point: join the job, train, evaluate, checkpoint, and report.
+
+    Saves to `out`, in order: process index, eval loss, eval count, whether the
+    restored checkpoint equals the trained params, the step a one-process STOP
+    ended a second run at, the number of writers, and the trained params.
+
+    Args:
+      process_id: this process's index.
+      num_processes: processes in the job.
+      port: the coordinator's port on localhost.
+      workdir: shared workdir for logs and checkpoints.
+      out: path of this process's `.npz`.
+    """
     # Joining the job only has to precede touching devices, not importing jax.
     initialize(
         Coordinator(
@@ -144,6 +199,11 @@ def main(
     work = pathlib.Path(workdir)
 
     def train():
+        """This process's slices of the toy task's global batches.
+
+        Returns:
+          A fresh, infinite generator of local batches.
+        """
         return (toy.local_slice(b, index, count) for b in toy.global_batches())
 
     eval_local = toy.eval_batches(

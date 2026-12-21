@@ -15,10 +15,23 @@ pytest.importorskip("wandb")
 
 @pytest.fixture(autouse=True)
 def quiet(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Silence W&B's console output in every test.
+
+    Args:
+      monkeypatch: sets `WANDB_SILENT`.
+    """
     monkeypatch.setenv("WANDB_SILENT", "true")
 
 
 def config(workdir: pathlib.Path) -> ExperimentConfig[LoopConfig]:
+    """A minimal experiment config.
+
+    Args:
+      workdir: the run's workdir.
+
+    Returns:
+      The config.
+    """
     return ExperimentConfig(
         task=LoopConfig(num_steps=10),
         loop=LoopConfig(num_steps=10),
@@ -28,6 +41,11 @@ def config(workdir: pathlib.Path) -> ExperimentConfig[LoopConfig]:
 
 
 def test_scalars_images_and_config_reach_the_run(tmp_path: pathlib.Path) -> None:
+    """`run_writer` with W&B logs scalars, images and the nested config offline.
+
+    Args:
+      tmp_path: the run's workdir.
+    """
     writer = run_writer(
         config(tmp_path), wandb=Wandb(project="jaxlit-test", mode=Mode.OFFLINE)
     )
@@ -52,6 +70,11 @@ def test_scalars_images_and_config_reach_the_run(tmp_path: pathlib.Path) -> None
 
 
 def test_resume_reuses_the_run_id(tmp_path: pathlib.Path) -> None:
+    """A second writer on the same workdir resumes the first's run.
+
+    Args:
+      tmp_path: the run's workdir.
+    """
     options = Wandb(project="jaxlit-test", mode=Mode.OFFLINE)
     first = WandbWriter.create(options, tmp_path, {})
     first.run.finish()
@@ -61,6 +84,11 @@ def test_resume_reuses_the_run_id(tmp_path: pathlib.Path) -> None:
 
 
 def test_disabled_is_a_no_op(tmp_path: pathlib.Path) -> None:
+    """A disabled run accepts writes and leaves no run id behind.
+
+    Args:
+      tmp_path: the run's workdir.
+    """
     writer = WandbWriter.create(
         Wandb(project="jaxlit-test", mode=Mode.DISABLED), tmp_path, {}
     )
@@ -70,6 +98,11 @@ def test_disabled_is_a_no_op(tmp_path: pathlib.Path) -> None:
 
 
 def test_figures_are_logged_interactive(tmp_path: pathlib.Path) -> None:
+    """Plotly figures reach the run.
+
+    Args:
+      tmp_path: the run's workdir.
+    """
     go = pytest.importorskip("plotly.graph_objects")
     writer = WandbWriter.create(
         Wandb(project="jaxlit-test", mode=Mode.OFFLINE), tmp_path, {}

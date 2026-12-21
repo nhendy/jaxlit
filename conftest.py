@@ -20,5 +20,10 @@ from absl import flags
 
 
 def pytest_configure(config: object) -> None:
+    """Mark absl flags parsed, at their defaults, before any test runs.
+
+    Args:
+      config: pytest's config; unused.
+    """
     if not flags.FLAGS.is_parsed():
         flags.FLAGS.mark_as_parsed()

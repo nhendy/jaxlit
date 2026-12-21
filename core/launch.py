@@ -50,13 +50,29 @@ _SHAPE_CHECKS = flags.DEFINE_bool(
 
 
 def shape_checks_from_flags() -> bool:
-    """Apply --shape_checks to this process; returns it, for the data pipeline
-    to apply in its worker processes too (see `data.transforms.ShapeChecks`)."""
+    """Apply --shape_checks to this process.
+
+    Returns:
+      The flag's value, for the data pipeline to apply in its worker processes
+      too (see `data.transforms.ShapeChecks`).
+    """
     set_shape_checks(_SHAPE_CHECKS.value)
     return _SHAPE_CHECKS.value
 
 
 def from_flags() -> Launch:
+    """How this process joins the job, from the launch flags.
+
+    --coordinator wins over --cluster_auto; with neither, the job is this one
+    process.
+
+    Returns:
+      A `Coordinator`, `ClusterAuto` or `SingleProcess`.
+
+    Raises:
+      flags.ValidationError: if --coordinator is given without --num_processes
+        and --process_id.
+    """
     if _COORDINATOR.value is not None:
         if _NUM_PROCESSES.value is None or _PROCESS_ID.value is None:
             raise flags.ValidationError(

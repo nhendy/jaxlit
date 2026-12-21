@@ -38,6 +38,11 @@ from tasks.mnist import data
 
 @pytest.fixture(scope="module")
 def reference() -> toy.ToyResult:
+    """The toy task trained in-process on the one default CPU device.
+
+    Returns:
+      Its result, shared by the module's layout tests.
+    """
     assert len(jax.devices()) == 1, "the reference must be single-device"
     return toy.run(MeshConfig(), Replicated())
 
@@ -46,6 +51,7 @@ def reference() -> toy.ToyResult:
 
 
 def test_mesh_fills_one_axis() -> None:
+    """A -1 axis takes every device the fixed axes leave."""
     assert MeshConfig().shape(8) == (8, 1, 1)
     assert MeshConfig(data=2, fsdp=-1).shape(8) == (2, 4, 1)
     assert MeshConfig(data=2, fsdp=2, model=2).shape(8) == (2, 2, 2)
@@ -56,21 +62,30 @@ def test_mesh_fills_one_axis() -> None:
     [(MeshConfig(data=3), 8), (MeshConfig(data=2, fsdp=2), 8), (MeshConfig(fsdp=3), 8)],
 )
 def test_mesh_rejects_wrong_device_counts(config: MeshConfig, devices: int) -> None:
+    """Mesh shapes that do not use exactly the given devices are rejected.
+
+    Args:
+      config: the mesh shape.
+      devices: the device count it does not fit.
+    """
     with pytest.raises(ValueError):
         config.shape(devices)
 
 
 def test_mesh_allows_one_wildcard() -> None:
+    """Two -1 axes are rejected."""
     with pytest.raises(ValueError):
         MeshConfig(data=-1, fsdp=-1)
 
 
 def test_coordinator_validates_process_id() -> None:
+    """`process_id` must be below `num_processes`."""
     with pytest.raises(ValueError):
         Coordinator(address="localhost:1", num_processes=2, process_id=2)
 
 
 def test_fsdp_rule() -> None:
+    """FSDP splits the largest divisible dim of large arrays only."""
     assert fsdp_spec((256, 4), 4, 1024) == P("fsdp", None)
     assert fsdp_spec((16, 256), 4, 1024) == P(None, "fsdp")
     assert fsdp_spec((256,), 4, 1024) == P()  # small: replicated
@@ -80,6 +95,7 @@ def test_fsdp_rule() -> None:
 
 
 def test_pad_batch() -> None:
+    """Padding adds zero rows; `batch_size_of` checks leaves agree."""
     batch = toy.ToyBatch(x=np.ones((5, 2)), y=np.ones((5,)))
     padded = pad_batch(batch, 8)
     assert batch_size_of(padded) == 8
@@ -90,11 +106,12 @@ def test_pad_batch() -> None:
 
 
 def test_single_process_shard_is_everything() -> None:
+    """One process reads the single shard."""
     assert Shard.current() == Shard(index=0, count=1)
 
 
 def test_mnist_shards_are_disjoint() -> None:
-
+    """Two shards of MNIST cover every example exactly once."""
     arrays = data.MnistArrays(
         images=np.zeros((10, 28, 28, 1), np.float32),
         labels=np.arange(10, dtype=np.int32),
@@ -119,11 +136,16 @@ def test_mnist_shards_are_disjoint() -> None:
 
 
 def test_eval_pads_and_counts_every_example(reference: toy.ToyResult) -> None:
-    """37 examples in batches of 8: the short last batch is padded and masked."""
+    """37 examples in batches of 8: the short last batch is padded and masked.
+
+    Args:
+      reference: the in-process single-device run.
+    """
     assert reference.eval_count == toy.EVAL_EXAMPLES
 
 
 def test_eval_rejects_a_batch_larger_than_the_first() -> None:
+    """An eval batch larger than the first, which fixes the size, is an error."""
     task = toy.ToyTask()
     set_ = toy.eval_set()
     small, large = toy.eval_batches(set_, 4)[0], toy.eval_batches(set_, 8)[0]
@@ -136,6 +158,12 @@ def test_eval_rejects_a_batch_larger_than_the_first() -> None:
 
 
 def _assert_matches(got: toy.ToyResult, want: toy.ToyResult) -> None:
+    """Assert two runs agree on eval count, eval loss and every parameter.
+
+    Args:
+      got: the run under test.
+      want: the reference run.
+    """
     assert got.eval_count == want.eval_count
     assert got.eval_loss == pytest.approx(want.eval_loss, rel=1e-5)
     for a, b in zip(got.leaves, want.leaves, strict=True):
@@ -145,6 +173,12 @@ def _assert_matches(got: toy.ToyResult, want: toy.ToyResult) -> None:
 def test_data_parallel_matches_one_device(
     tmp_path: pathlib.Path, reference: toy.ToyResult
 ) -> None:
+    """8-way data parallelism trains replicated params equal to one device's.
+
+    Args:
+      tmp_path: holds the worker's output.
+      reference: the in-process single-device run.
+    """
     out = str(tmp_path / "dp.npz")
     multidevice.run_with_devices("core.testing.toy:dp", out, devices=8)
     devices, got = toy.unpack(multidevice.load(out))
@@ -156,6 +190,12 @@ def test_data_parallel_matches_one_device(
 def test_fsdp_matches_one_device(
     tmp_path: pathlib.Path, reference: toy.ToyResult
 ) -> None:
+    """2x4 data x FSDP splits both kernels and trains params equal to one device's.
+
+    Args:
+      tmp_path: holds the worker's output.
+      reference: the in-process single-device run.
+    """
     out = str(tmp_path / "fsdp.npz")
     multidevice.run_with_devices("core.testing.toy:fsdp", out, devices=8)
     devices, got = toy.unpack(multidevice.load(out))
@@ -171,6 +211,16 @@ def test_fsdp_matches_one_device(
 
 
 def test_two_processes(tmp_path: pathlib.Path, reference: toy.ToyResult) -> None:
+    """Two fake hosts train, evaluate, checkpoint and stop in agreement.
+
+    Each process matches the single-device reference, counts every eval
+    example once despite uneven shards, restores the shared checkpoint, and
+    stops with the other when only one votes to. Files come from process 0.
+
+    Args:
+      tmp_path: the shared workdir.
+      reference: the in-process single-device run.
+    """
     outs = multiprocess.launch(2, tmp_path)
     results = [multidevice.load(o) for o in outs]
     for i, (index, loss, count, restored, stopped_at, _writers, *leaves) in enumerate(
@@ -197,14 +247,26 @@ def test_two_processes(tmp_path: pathlib.Path, reference: toy.ToyResult) -> None
 
 
 class _Feature(enum.Enum):
+    """Logical axes of `_Annotated`'s weights."""
+
     EMBED = "embed"
     HIDDEN = "hidden"
     HEADS = "heads"
 
 
 class _Annotated(nn.Module):
+    """Two annotated Dense layers around an unannotated LayerNorm."""
+
     @nn.compact
     def __call__(self, x: jax.Array) -> jax.Array:
+        """Embed, normalize, project back.
+
+        Args:
+          x: `(b, 4)` inputs.
+
+        Returns:
+          `(b, 4)` outputs.
+        """
         init = nn.initializers.lecun_normal()
         h = nn.Dense(8, kernel_init=partitioned(init, _Feature.EMBED, _Feature.HIDDEN))(
             x
@@ -215,9 +277,22 @@ class _Annotated(nn.Module):
 
 
 def _abstract() -> object:
+    """Abstract params and Adam state of `_Annotated`, boxes in place.
+
+    Returns:
+      `(params, opt_state)` as `ShapeDtypeStruct` leaves.
+    """
     tx = optax.adam(1e-3)
 
     def init(rng: jax.Array) -> object:
+        """Initialize params and Adam state.
+
+        Args:
+          rng: key for parameter init.
+
+        Returns:
+          `(params, opt_state)`.
+        """
         params = _Annotated().init(rng, jnp.ones((1, 4)))
         return params, tx.init(params)
 
@@ -225,6 +300,7 @@ def _abstract() -> object:
 
 
 def test_logical_rules_place_annotated_dims() -> None:
+    """Rules place annotated dims; Adam's moments follow; the rest is replicated."""
     strategy = Logical(rules=(Rule(logical=_Feature.HIDDEN, mesh=Axis.MODEL),))
     params, opt_state = nn.unbox(Partitioner.create().specs(_abstract(), strategy))
     assert params["params"]["Dense_0"]["kernel"] == P(None, "model")
@@ -236,6 +312,7 @@ def test_logical_rules_place_annotated_dims() -> None:
 
 
 def test_logical_rules_without_a_match_replicate() -> None:
+    """Without rules, everything is replicated."""
     specs = Partitioner.create().specs(_abstract(), Logical())
     assert set(
         jax.tree.leaves(nn.unbox(specs), is_leaf=lambda x: isinstance(x, P))
@@ -246,6 +323,7 @@ def test_logical_rules_without_a_match_replicate() -> None:
 
 
 def test_logical_rules_validate() -> None:
+    """Duplicate rules are rejected, and so are two dims of one array on one axis."""
     with pytest.raises(ValueError, match="more than one rule"):
         Logical(
             rules=(
