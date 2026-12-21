@@ -41,7 +41,7 @@ CI (`.github/workflows/ci.yml`) runs these; run them before pushing:
 ```sh
 uv run ruff check . && uv run ruff format --check .
 uv run ty check --error-on-warning
-JAX_PLATFORMS=cpu uv run pytest
+JAX_PLATFORMS=cpu uv run pytest --cov   # fails below fail_under in pyproject.toml
 ```
 
 Suppress a ty diagnostic with `# ty: ignore[rule]` on the line, and say why;

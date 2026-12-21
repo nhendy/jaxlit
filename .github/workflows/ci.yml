@@ -58,4 +58,11 @@ jobs:
           enable-cache: true
       - run: uv sync --locked --extra viz
       - name: pytest
-        run: uv run --no-sync pytest --durations=15
+        # No report here: the steps below print it, and `fail_under` in
+        # pyproject.toml decides pass or fail.
+        run: uv run --no-sync pytest --durations=15 --cov --cov-report=
+      - name: coverage summary
+        if: ${{ !cancelled() }}
+        run: uv run --no-sync coverage report --format=markdown >> "$GITHUB_STEP_SUMMARY" || true
+      - name: coverage check
+        run: uv run --no-sync coverage report

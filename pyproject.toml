@@ -79,6 +79,7 @@ skip-magic-trailing-comma = false
 # Versions are pinned by uv.lock; CI installs with `uv sync --locked`, so a new
 # ruff or ty release cannot turn CI red until the lock is bumped on purpose.
 dev = [
+    "pytest-cov>=7.1.0",
     "ruff>=0.17.8",
     "ty>=1.5.0",
 ]
@@ -110,3 +111,18 @@ rules = { missing-attribute = "ignore" }
 # is safe and reads better than matching the base class's name.
 include = ["data/transforms.py"]
 rules = { lost-keyword-for-regular-parameter = "ignore" }
+
+[tool.coverage.run]
+source = ["commmon", "core", "data", "tasks"]
+omit = ["*_test.py"]
+branch = true
+# Several tests run code in a child process (multi-device, multi-process, the
+# ingest CLI); measure it there too.
+patch = ["subprocess"]
+
+[tool.coverage.report]
+# CI fails below this. 84% when it was set (2026-12); raise it as tests land,
+# never lower it to get a PR through.
+fail_under = 80
+show_missing = true
+skip_covered = true
