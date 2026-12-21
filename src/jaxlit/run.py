@@ -1,0 +1,158 @@
+"""`run`: an experiment from config to trained state, with the usual wiring.
+
+`jaxlit.loop.fit` is the bare loop; `run` is what an entry point calls. From an
+`ExperimentConfig` and a workdir it builds the writers, the device mesh and
+the checkpoint manager, restores the latest checkpoint if there is one, adds
+the standard callbacks the config's `Triggers` ask for, and calls `fit`:
+
+    state = jl.run(Preset.TINY.value, workdir=pathlib.Path("runs/a"))
+
+`jaxlit.cli.main` builds the config from the command line and calls this.
+"""
+
+import itertools
+import pathlib
+from collections.abc import Callable, Sequence
+from typing import Any
+
+import attrs
+import jax
+import orbax.checkpoint as ocp
+
+from jaxlit.callbacks import (
+    Callback,
+    Checkpoint,
+    Evaluate,
+    LogMetrics,
+    restore_latest,
+)
+from jaxlit.config import ExperimentConfig
+from jaxlit.distributed import Partitioner, Replicated, Shard, StateSharding
+from jaxlit.export import run_writer
+from jaxlit.hooks import StepHook
+from jaxlit.loop import fit
+from jaxlit.metrics import Metrics
+from jaxlit.task import Task
+from jaxlit.tracking import Wandb
+from jaxlit.writers import MetricWriter
+
+# Under the workdir.
+CHECKPOINT_DIR = "ckpt"
+
+
+@attrs.frozen(kw_only=True)
+class RunContext[StateT, BatchT, MetricsT, EvalMetricsT]:
+    """What `run` built, for the callbacks a caller adds to it."""
+
+    # The experiment being run.
+    config: ExperimentConfig[Task[StateT, BatchT, MetricsT, EvalMetricsT]]
+    # Logs, checkpoints and `config.yaml` go here.
+    workdir: pathlib.Path
+    # The device mesh `fit` trains on; give it to any callback that computes.
+    partitioner: Partitioner
+    # Every writer of the run: stdout, CSV, and TensorBoard and W&B when on.
+    writer: MetricWriter
+    # Orbax manager of `<workdir>/ckpt`.
+    manager: ocp.CheckpointManager
+
+
+type CallbackFactory[StateT, BatchT, MetricsT, EvalMetricsT] = Callable[
+    [RunContext[StateT, BatchT, MetricsT, EvalMetricsT]],
+    Sequence[Callback[StateT, MetricsT, Any]],
+]
+
+
+def run[StateT, BatchT, MetricsT: Metrics, EvalMetricsT: Metrics](
+    config: ExperimentConfig[Task[StateT, BatchT, MetricsT, EvalMetricsT]],
+    *,
+    workdir: pathlib.Path | str,
+    callbacks: CallbackFactory[StateT, BatchT, MetricsT, EvalMetricsT] | None = None,
+    hooks: Sequence[StepHook[StateT, MetricsT]] = (),
+    sharding: StateSharding[StateT] = Replicated(),
+    wandb: Wandb | None = None,
+) -> StateT:
+    """Train `config.task` in `workdir`, resuming from its latest checkpoint.
+
+    In order: write `config.yaml` and open the writers; read the task's train
+    and eval data for this process; build the mesh; restore the latest
+    checkpoint or start fresh; add `LogMetrics`, one `Evaluate` per eval set
+    and `Checkpoint` as `config.triggers` say, then `callbacks(ctx)`; call
+    `fit`.
+
+    Multi-host: every process calls `run` with the same arguments, after
+    `jaxlit.distributed.initialize`. Each reads its own shard of the data.
+
+    Args:
+      config: the task and how to run it.
+      workdir: logs, checkpoints and `config.yaml`; created if missing.
+      callbacks: builds extra callbacks from what `run` built (`RunContext`),
+        so they can share its writer and mesh. Run after the standard ones.
+      hooks: pure post-step transforms, compiled into the step.
+      sharding: how the state is laid out on the mesh.
+      wandb: also log to this W&B run; None for no W&B.
+
+    Returns:
+      The final state.
+    """
+    workdir = pathlib.Path(workdir).absolute()
+    task = config.task
+    loop = config.loop
+    writer = run_writer(config, workdir, wandb=wandb)
+    shard = Shard.current()
+    batches = iter(task.train_data(seed=loop.seed, shard=shard))
+    evals = task.eval_data(shard=shard)
+
+    partitioner = Partitioner.create(loop.mesh)
+    manager = ocp.CheckpointManager(workdir / CHECKPOINT_DIR)
+    first = next(batches)
+    abstract = partitioner.abstract_state(
+        task.init, jax.random.key(loop.seed), partitioner.to_global(first), sharding
+    )
+    state = restore_latest(manager, abstract)
+
+    triggers = config.triggers
+    standard: list[Callback[StateT, MetricsT, Any]] = []
+    if triggers.log is not None:
+        standard.append(
+            LogMetrics(
+                trigger=triggers.log,
+                writer=writer,
+                learning_rate=task.learning_rate(),
+            )
+        )
+    if triggers.eval is not None:
+        standard.extend(
+            Evaluate(
+                trigger=triggers.eval,
+                task=task,
+                batches=eval_set,
+                writer=writer,
+                partitioner=partitioner,
+                name=name,
+            )
+            for name, eval_set in evals.items()
+        )
+    if triggers.checkpoint is not None:
+        standard.append(Checkpoint(trigger=triggers.checkpoint, manager=manager))
+    ctx = RunContext(
+        config=config,
+        workdir=workdir,
+        partitioner=partitioner,
+        writer=writer,
+        manager=manager,
+    )
+    extra = () if callbacks is None else callbacks(ctx)
+
+    final = fit(
+        task,
+        config=loop,
+        train=itertools.chain([first], batches),
+        hooks=hooks,
+        callbacks=(*standard, *extra),
+        state=state,
+        partitioner=partitioner,
+        sharding=sharding,
+    )
+    writer.flush()
+    manager.wait_until_finished()
+    return final

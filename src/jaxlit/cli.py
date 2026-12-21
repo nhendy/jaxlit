@@ -1,8 +1,22 @@
-"""Every command-line flag jaxlit defines, and only here.
+"""The command line: `main`, and every flag jaxlit defines, only here.
+
+A project's whole entry point is one call, given its presets -- an enum whose
+member values are `ExperimentConfig`s:
+
+    # src/my_project/__main__.py
+    if __name__ == "__main__":
+        jl.cli.main(Preset)
+
+    python -m my_project --preset=tiny --workdir=runs/a --set=loop.num_steps=200
+
+`--preset` names a member (any case; default: the first), `--set` overrides
+one field of its config (`jaxlit.overrides`), and `--workdir` is where the run
+lives. `main` joins the multi-host job, applies `--shape_checks`, and calls
+`jaxlit.run.run`.
 
 Library modules never define flags: importing jaxlit must not add flags to a
-user's program. Entry points import this module and read the flags through
-the `*_from_flags` functions.
+user's program. Entry points that wire things themselves read the flags
+through the `*_from_flags` functions.
 
 Joining a multi-host job:
 
@@ -24,10 +38,15 @@ Logging to Weights & Biases (needs the `wandb` extra):
     python -m examples.mnist.main --workdir=... --wandb_project=jaxlit --wandb_mode=offline
 """
 
+import enum
+import pathlib
 from collections.abc import Sequence
+from typing import Any, cast
 
-from absl import flags
+from absl import app, flags
 
+from jaxlit import distributed, overrides
+from jaxlit.config import ExperimentConfig
 from jaxlit.distributed import (
     ClusterAuto,
     Coordinator,
@@ -35,6 +54,8 @@ from jaxlit.distributed import (
     Launch,
     SingleProcess,
 )
+from jaxlit.hooks import StepHook
+from jaxlit.run import CallbackFactory, run
 from jaxlit.shapes.checks import set_shape_checks
 from jaxlit.tracking import Mode, Wandb
 
@@ -130,3 +151,114 @@ def wandb_from_flags() -> Wandb | None:
         tags=tuple(tags),
         mode=_WANDB_MODE.value,
     )
+
+
+# --- main ---------------------------------------------------------------------
+
+_PRESET = flags.DEFINE_string(
+    "preset", None, "The preset to run, by member name (any case). Default: the first."
+)
+_WORKDIR = flags.DEFINE_string(
+    "workdir", None, "Logs, checkpoints and config.yaml; a rerun resumes here."
+)
+_SET = flags.DEFINE_multi_string(
+    "set", [], "Override one config field, e.g. --set=loop.num_steps=2000. Repeatable."
+)
+
+
+def preset_named[PresetT: enum.Enum](
+    presets: type[PresetT], name: str | None
+) -> PresetT:
+    """The member of `presets` called `name`, in any case; the first if None.
+
+    Args:
+      presets: the project's preset enum.
+      name: the `--preset` value.
+
+    Returns:
+      The member.
+
+    Raises:
+      app.UsageError: if no member has that name.
+    """
+    members = list(presets)
+    if not members:
+        raise app.UsageError(f"{presets.__name__} has no presets")
+    if name is None:
+        return members[0]
+    for member in members:
+        if member.name.lower() == name.lower():
+            return member
+    names = ", ".join(m.name.lower() for m in members)
+    raise app.UsageError(f"--preset={name}: not one of {names}")
+
+
+def config_from_flags(presets: type[enum.Enum]) -> ExperimentConfig[Any]:
+    """The `--preset` member's config with every `--set` applied.
+
+    Args:
+      presets: the project's preset enum; each value an `ExperimentConfig`.
+
+    Returns:
+      The config to run.
+
+    Raises:
+      app.UsageError: if the preset is unknown, its value is not an
+        `ExperimentConfig`, or an override does not apply.
+    """
+    member = preset_named(presets, _PRESET.value)
+    config = member.value
+    if not isinstance(config, ExperimentConfig):
+        raise app.UsageError(
+            f"{presets.__name__}.{member.name} is a {type(config).__name__}, "
+            "not an ExperimentConfig"
+        )
+    try:
+        return overrides.apply(cast(ExperimentConfig[Any], config), _SET.value)
+    except ValueError as e:
+        raise app.UsageError(str(e)) from e
+
+
+def main(
+    presets: type[enum.Enum],
+    *,
+    callbacks: CallbackFactory[Any, Any, Any, Any] | None = None,
+    hooks: Sequence[StepHook[Any, Any]] = (),
+) -> None:
+    """Run the preset the command line picks; a project's whole entry point.
+
+    Parses flags (through `absl.app`), joins the multi-host job, applies
+    `--shape_checks`, builds the config from `--preset` and `--set`, and calls
+    `jaxlit.run.run` in `--workdir`, logging to W&B if `--wandb_project` is set.
+
+    Args:
+      presets: an enum whose member values are `ExperimentConfig`s.
+      callbacks: extra callbacks, as `jaxlit.run.run` takes them.
+      hooks: pure post-step transforms, as `jaxlit.run.run` takes them.
+    """
+
+    def _main(argv: list[str]) -> None:
+        """Run from the parsed flags.
+
+        Args:
+          argv: positional arguments left after flag parsing; must be none.
+
+        Raises:
+          app.UsageError: on stray arguments, a missing `--workdir`, or a bad
+            `--preset` / `--set`.
+        """
+        if len(argv) > 1:
+            raise app.UsageError(f"unexpected arguments: {argv[1:]}")
+        if _WORKDIR.value is None:
+            raise app.UsageError("--workdir is required")
+        distributed.initialize(launch_from_flags())
+        shape_checks_from_flags()
+        run(
+            config_from_flags(presets),
+            workdir=pathlib.Path(_WORKDIR.value),
+            callbacks=callbacks,
+            hooks=hooks,
+            wandb=wandb_from_flags(),
+        )
+
+    app.run(_main)

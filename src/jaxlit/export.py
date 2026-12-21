@@ -186,7 +186,10 @@ class CsvWriter:
 
 
 def run_writer(
-    config: ExperimentConfig[Any], *, wandb: "tracking.Wandb | None" = None
+    config: ExperimentConfig[Any],
+    workdir: pathlib.Path,
+    *,
+    wandb: "tracking.Wandb | None" = None,
 ) -> MultiWriter:
     """The run's writers, set up for the primary process.
 
@@ -199,7 +202,8 @@ def run_writer(
     workdir do not race on one CSV.
 
     Args:
-      config: the experiment; supplies the workdir and is written out.
+      config: the experiment; written out as `config.yaml`.
+      workdir: the run's directory.
       wandb: W&B options, or None for no W&B.
 
     Returns:
@@ -207,19 +211,19 @@ def run_writer(
     """
     if not distributed.is_primary():
         return MultiWriter((LoggingWriter(),))
-    write_config(config.workdir, config)
+    write_config(workdir, config)
     writers: list[MetricWriter] = [
         LoggingWriter(),
-        CsvWriter.create(config.workdir / METRICS_FILE),
+        CsvWriter.create(workdir / METRICS_FILE),
     ]
     if available("tensorboard"):
-        writers.append(TensorBoardWriter.create(config.workdir / "logs"))
+        writers.append(TensorBoardWriter.create(workdir / "logs"))
     else:
         logging.info("tensorboard not installed; no event files (jaxlit[tensorboard])")
     if wandb is not None:
         writers.append(
             tracking.WandbWriter.create(
-                wandb, config.workdir, cast(dict[str, Any], to_plain(config))
+                wandb, workdir, cast(dict[str, Any], to_plain(config))
             )
         )
     return MultiWriter(tuple(writers))

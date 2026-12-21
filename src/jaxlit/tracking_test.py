@@ -23,7 +23,7 @@ def quiet(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("WANDB_SILENT", "true")
 
 
-def config(workdir: pathlib.Path) -> ExperimentConfig[LoopConfig]:
+def config(workdir: pathlib.Path) -> ExperimentConfig[OptimConfig]:
     """A minimal experiment config.
 
     Args:
@@ -33,10 +33,8 @@ def config(workdir: pathlib.Path) -> ExperimentConfig[LoopConfig]:
       The config.
     """
     return ExperimentConfig(
-        task=LoopConfig(num_steps=10),
+        task=OptimConfig(optimizer=Sgd(lr=Constant(value=0.1))),
         loop=LoopConfig(num_steps=10),
-        optim=OptimConfig(optimizer=Sgd(lr=Constant(value=0.1))),
-        workdir=workdir,
     )
 
 
@@ -47,7 +45,9 @@ def test_scalars_images_and_config_reach_the_run(tmp_path: pathlib.Path) -> None
       tmp_path: the run's workdir.
     """
     writer = run_writer(
-        config(tmp_path), wandb=Wandb(project="jaxlit-test", mode=Mode.OFFLINE)
+        config(tmp_path),
+        tmp_path,
+        wandb=Wandb(project="jaxlit-test", mode=Mode.OFFLINE),
     )
     (wb,) = [w for w in writer.writers if isinstance(w, WandbWriter)]
     writer.write_scalars(1, [("train/loss", 2.0)])
@@ -62,7 +62,7 @@ def test_scalars_images_and_config_reach_the_run(tmp_path: pathlib.Path) -> None
     assert wb.run.summary["eval/acc"] == 0.5
     assert "samples" in wb.run.summary.keys()  # noqa: SIM118 -- Summary has no __contains__
     # Nested config, with the union choice named, as in config.yaml.
-    assert wb.run.config["optim"]["optimizer"]["kind"] == "Sgd"
+    assert wb.run.config["task"]["optimizer"]["kind"] == "Sgd"
     assert (tmp_path / RUN_ID_FILE).read_text() == wb.run.id
     # Still writes TensorBoard and the mlcompare CSV alongside.
     assert (tmp_path / "metrics.csv").exists()
