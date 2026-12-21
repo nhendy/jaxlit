@@ -45,7 +45,17 @@ KIND_KEY = "kind"
 
 
 def to_plain(value: object) -> object:
-    """A config tree as YAML-safe builtins. The I/O boundary: strings start here."""
+    """A config tree as YAML-safe builtins. The I/O boundary: strings start here.
+
+    attrs classes become dicts with a `kind` key naming the class; enums their
+    member name; paths strings; tuples lists; anything else unknown its repr.
+
+    Args:
+      value: a config, or any value inside one.
+
+    Returns:
+      Nested dicts, lists and scalars.
+    """
     if attrs.has(type(value)):
         fields = attrs.fields(type(value))
         plain: dict[str, object] = {KIND_KEY: type(value).__name__}
@@ -65,6 +75,15 @@ def to_plain(value: object) -> object:
 
 
 def write_config(directory: pathlib.Path, config: object) -> pathlib.Path:
+    """Write `config` as `<directory>/config.yaml`.
+
+    Args:
+      directory: created if missing.
+      config: the config to write.
+
+    Returns:
+      The path written.
+    """
     directory.mkdir(parents=True, exist_ok=True)
     path = directory / CONFIG_FILE
     path.write_text(yaml.safe_dump(to_plain(config), sort_keys=False))
@@ -72,6 +91,14 @@ def write_config(directory: pathlib.Path, config: object) -> pathlib.Path:
 
 
 def _read(path: pathlib.Path) -> Iterator[ScalarRecord]:
+    """The records of an existing metrics CSV.
+
+    Args:
+      path: a CSV `CsvWriter` wrote.
+
+    Yields:
+      One record per non-empty cell.
+    """
     with path.open(newline="") as handle:
         for row in csv.DictReader(handle):
             step = int(row.pop(STEP_COLUMN))
@@ -91,26 +118,56 @@ class CsvWriter:
     again overwrites the old value.
     """
 
+    # The CSV file.
     path: pathlib.Path
+    # Every scalar of the run, including rows loaded from disk.
     records: list[ScalarRecord] = attrs.field(factory=list)
 
     @classmethod
     def create(cls, path: pathlib.Path) -> "CsvWriter":
+        """A writer of `path`, seeded with any rows already there.
+
+        Args:
+          path: the CSV file; its directory is created if missing.
+
+        Returns:
+          The writer.
+        """
         path.parent.mkdir(parents=True, exist_ok=True)
         return cls(path, list(_read(path)) if path.exists() else [])
 
     def write_scalars(self, step: int, scalars: Scalars) -> None:
+        """Buffer the scalars; `flush` writes them.
+
+        Args:
+          step: the training step the values belong to.
+          scalars: `(name, value)` pairs.
+        """
         self.records.extend(
             ScalarRecord(step=step, name=n, value=v) for n, v in scalars
         )
 
     def write_images(self, step: int, images: Images) -> None:
+        """Skipped: the CSV holds scalars only.
+
+        Args:
+          step: the training step the images belong to.
+          images: `(name, image)` pairs; image `(h, w, c)`, c in {1, 3}, float in
+            [0, 1] or uint8.
+        """
         return None
 
     def write_figures(self, step: int, figures: Figures) -> None:
+        """Skipped: the CSV holds scalars only.
+
+        Args:
+          step: the training step the figures belong to.
+          figures: `(name, figure)` pairs.
+        """
         return None
 
     def flush(self) -> None:
+        """Rewrite the whole CSV from the buffered records, atomically."""
         columns = sorted({r.name for r in self.records})
         index = {name: i for i, name in enumerate(columns)}
         tmp = self.path.with_suffix(".csv.tmp")
@@ -129,12 +186,21 @@ class CsvWriter:
 def run_writer(
     config: ExperimentConfig[Any], *, wandb: "tracking.Wandb | None" = None
 ) -> MultiWriter:
-    """Log lines, TensorBoard under `<workdir>/logs`, and an mlcompare run at
+    """The run's writers, set up for the primary process.
+
+    Log lines, TensorBoard under `<workdir>/logs`, and an mlcompare run at
     `<workdir>`. Writes the config now, so the run shows up before step one.
 
     `wandb` adds a W&B run with the same config. Like the files, it comes from
-    the primary process only; the others just log, so N hosts
-    sharing a workdir do not race on one CSV.
+    the primary process only; the others just log, so N hosts sharing a
+    workdir do not race on one CSV.
+
+    Args:
+      config: the experiment; supplies the workdir and is written out.
+      wandb: W&B options, or None for no W&B.
+
+    Returns:
+      All writers on the primary process; log lines only elsewhere.
     """
     if not distributed.is_primary():
         return MultiWriter((LoggingWriter(),))

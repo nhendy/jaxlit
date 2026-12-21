@@ -37,9 +37,32 @@ def parameterized_fixture(
     for a sequence pytest's IdMaker renders an int param as its own literal, so
     the index falls out with no ``ids=`` at all; for a mapping the keys are
     handed over as ``ids=`` instead.
+
+    Args:
+      fn: the collection-returning function, when used bare as
+        `@parameterized_fixture`; omitted when called with keywords.
+      scope: the fixture's pytest scope.
+      name: the fixture's name; defaults to `fn`'s.
+
+    Returns:
+      The fixture, or, when `fn` is omitted, a decorator that makes one.
+
+    Raises:
+      ValueError: (at decoration) if `fn` returns no values.
     """
 
     def deco(fn: Callable[[], Sequence[Any] | Mapping[Any, Any]]) -> Any:
+        """Build the fixture from `fn`'s values, calling `fn` once now.
+
+        Args:
+          fn: returns a sequence or mapping of fixture values.
+
+        Returns:
+          The pytest fixture.
+
+        Raises:
+          ValueError: if `fn` returns no values.
+        """
         result = fn()
         if isinstance(result, Mapping):
             # Insertion order is the declaration order, so ids line up with values.
@@ -56,6 +79,14 @@ def parameterized_fixture(
             )
 
         def _fixture(request: pytest.FixtureRequest) -> Any:
+            """The value for the current parametrization.
+
+            Args:
+              request: pytest's request; its `param_index` picks the value.
+
+            Returns:
+              The element at that index.
+            """
             return values[request.param_index]
 
         _fixture.__name__ = fn.__name__

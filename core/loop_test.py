@@ -44,23 +44,37 @@ from core.writers import InMemoryWriter
 
 @struct.dataclass
 class Batch:
+    """Inputs and targets of the line `y = 3x + 1`."""
+
+    # `(b,)` inputs.
     x: HostOrDeviceArray
+    # `(b,)` targets.
     y: HostOrDeviceArray
 
 
 @struct.dataclass
 class Params:
+    """Slope and intercept, both scalars."""
+
+    # Slope.
     w: jax.Array
+    # Intercept.
     b: jax.Array
 
 
 @struct.dataclass
 class Extra:
+    """Untrained state: an EMA of the params, for the hook test."""
+
+    # Moving average of the params.
     ema: Params
 
 
 @struct.dataclass
 class LinMetrics(Metrics):
+    """Mean squared error."""
+
+    # Mean squared error.
     loss: clu_metrics.Average
 
 
@@ -69,36 +83,98 @@ type LinState = TrainState[Params, Extra]
 
 @attrs.frozen(kw_only=True)
 class LinearTask(Task[LinState, Batch, LinMetrics, LinMetrics]):
+    """Fit `y = w x + b` by mean squared error."""
+
+    # The optimizer.
     tx: optax.GradientTransformation
 
     def init(self, rng: PRNGKey, example: Batch) -> LinState:
+        """Zero params, an EMA equal to them, and fresh optimizer state.
+
+        Args:
+          rng: stored as the state's key.
+          example: unused; the params are scalars.
+
+        Returns:
+          The step-0 state.
+        """
         params = Params(w=jnp.zeros(()), b=jnp.zeros(()))
         return TrainState.create(
             params=params, tx=self.tx, rng=rng, extra=Extra(params)
         )
 
     def _loss(self, params: Params, batch: Batch) -> jax.Array:
+        """Mean squared error of the line on a batch.
+
+        Args:
+          params: slope and intercept.
+          batch: `(b,)` inputs and targets.
+
+        Returns:
+          Scalar loss.
+        """
         return jnp.mean((params.w * batch.x + params.b - batch.y) ** 2)
 
     def train_step(self, state: LinState, batch: Batch) -> tuple[LinState, LinMetrics]:
+        """One optimizer step on the batch's loss.
+
+        Args:
+          state: the state before the step.
+          batch: one batch.
+
+        Returns:
+          `(state, metrics)`: the updated state and the batch's loss.
+        """
         loss, grads = jax.value_and_grad(self._loss)(state.params, batch)
         metrics = LinMetrics(loss=clu_metrics.Average.from_model_output(loss))
         return state.apply_gradients(self.tx, grads), metrics
 
     def eval_step(self, state: LinState, batch: Batch, mask: jax.Array) -> LinMetrics:
+        """Masked per-example squared error.
+
+        Args:
+          state: the state to evaluate.
+          batch: one eval batch, possibly padded.
+          mask: `(b,)` True for real rows.
+
+        Returns:
+          The loss over real rows.
+        """
         p = state.params
         loss = (p.w * jnp.asarray(batch.x) + p.b - jnp.asarray(batch.y)) ** 2
         return LinMetrics(loss=clu_metrics.Average.from_model_output(loss, mask=mask))
 
     def step_of(self, state: LinState) -> jax.Array:
+        """The state's step count.
+
+        Args:
+          state: a training state.
+
+        Returns:
+          `state.step`.
+        """
         return state.step
 
 
 def make_task() -> LinearTask:
+    """The line task with SGD at lr 0.1.
+
+    Returns:
+      The task.
+    """
     return LinearTask(tx=OptimConfig(optimizer=Sgd(lr=Constant(value=0.1))).make())
 
 
 def batches(seed: int = 0, size: int = 32):
+    """An infinite stream of exact `y = 3x + 1` batches.
+
+    Args:
+      seed: seeds the inputs.
+      size: examples per batch.
+
+    Yields:
+      Batches of standard-normal float32 inputs.
+    """
     rng = np.random.default_rng(seed)
     while True:
         x = rng.normal(size=size).astype(np.float32)
@@ -106,6 +182,14 @@ def batches(seed: int = 0, size: int = 32):
 
 
 def finite_batches(n: int) -> tuple[Batch, ...]:
+    """The first `n` batches of the seed-1 stream.
+
+    Args:
+      n: how many.
+
+    Returns:
+      The batches.
+    """
     return tuple(itertools.islice(batches(seed=1), n))
 
 
@@ -114,16 +198,38 @@ class Record[StateT, MetricsT](Callback[StateT, MetricsT, tuple[int, ...]]):
     """Remembers the steps it fired at."""
 
     def begin(self, state: StateT) -> tuple[int, ...]:
+        """Start with no firings.
+
+        Args:
+          state: the train state the loop starts from; unused.
+
+        Returns:
+          An empty tuple.
+        """
         return ()
 
     def fire(
         self, cb: tuple[int, ...], event: StepEvent[StateT, MetricsT]
     ) -> tuple[tuple[int, ...], Control]:
+        """Append the firing's step.
+
+        Args:
+          cb: the steps fired at so far.
+          event: the loop iteration that triggered the firing.
+
+        Returns:
+          `(steps, Control.CONTINUE)`, with `event.step` appended.
+        """
         return (*cb, event.step), Control.CONTINUE
 
 
 @pytest.mark.parametrize("steps_per_call", [1, 5])
 def test_fit_learns_the_line(steps_per_call: int) -> None:
+    """`fit` recovers w=3, b=1 and evaluates to near-zero loss.
+
+    Args:
+      steps_per_call: train steps per compiled call.
+    """
     task = make_task()
     state = fit(
         task,
@@ -139,6 +245,11 @@ def test_fit_learns_the_line(steps_per_call: int) -> None:
 
 @pytest.mark.parametrize("inner_loop", list(InnerLoop))
 def test_inner_loop_matches_single_steps(inner_loop: InnerLoop) -> None:
+    """Ten steps per call, scanned or unrolled, match one step per call.
+
+    Args:
+      inner_loop: how the ten steps are strung together.
+    """
     task = make_task()
     one = fit(task, config=LoopConfig(num_steps=20, steps_per_call=1), train=batches())
     config = LoopConfig(num_steps=20, steps_per_call=10, inner_loop=inner_loop)
@@ -147,6 +258,7 @@ def test_inner_loop_matches_single_steps(inner_loop: InnerLoop) -> None:
 
 
 def test_triggers() -> None:
+    """`Every` fires on crossing a multiple; `AtEnd` only at the end."""
     assert fires(Every(n=10), before=5, after=10, final=False)
     assert not fires(Every(n=10), before=10, after=15, final=False)
     # K=7 does not divide 10: still fires once per crossing.
@@ -156,6 +268,7 @@ def test_triggers() -> None:
 
 
 def test_every_and_at_end_fires_once_at_the_end() -> None:
+    """`and_at_end` adds one final firing, never two at a final multiple."""
     trigger = Every(n=10, and_at_end=True)
     assert fires(trigger, before=5, after=10, final=False)
     assert not fires(trigger, before=10, after=15, final=False)
@@ -165,11 +278,20 @@ def test_every_and_at_end_fires_once_at_the_end() -> None:
 
 
 def test_callbacks_fire_on_schedule() -> None:
+    """Each callback fires at its own trigger's steps."""
     fired: list[tuple[int, ...]] = []
 
     @attrs.frozen(kw_only=True)
     class Capture(Record[LinState, LinMetrics]):
+        """`Record` that reports its firings at `end`."""
+
         def end(self, cb: tuple[int, ...], state: LinState) -> None:
+            """Report the steps fired at.
+
+            Args:
+              cb: the steps fired at.
+              state: the final state; unused.
+            """
             fired.append(cb)
 
     fit(
@@ -182,6 +304,7 @@ def test_callbacks_fire_on_schedule() -> None:
 
 
 def test_data_progress_reports_epochs_and_eval_share() -> None:
+    """`DataProgress` reports epochs, coverage and the train/eval fractions."""
     writer = InMemoryWriter()
     fit(
         make_task(),
@@ -210,6 +333,7 @@ def test_data_progress_reports_epochs_and_eval_share() -> None:
 
 
 def test_log_metrics_reports_the_scheduled_learning_rate() -> None:
+    """`LogMetrics` logs the schedule's value at each firing's step."""
     writer = InMemoryWriter()
     fit(
         make_task(),
@@ -228,6 +352,7 @@ def test_log_metrics_reports_the_scheduled_learning_rate() -> None:
 
 
 def test_log_and_eval_write_typed_metrics() -> None:
+    """Train and eval write exactly the expected scalar names, in order."""
     writer = InMemoryWriter()
     task = make_task()
     fit(
@@ -273,6 +398,7 @@ def test_log_and_eval_write_typed_metrics() -> None:
 
 
 def test_early_stop() -> None:
+    """`EarlyStop` stops after `patience` firings without improvement."""
     state = fit(
         make_task(),
         config=LoopConfig(num_steps=1000, steps_per_call=1),
@@ -292,6 +418,7 @@ def test_early_stop() -> None:
 
 
 def test_ema_hook() -> None:
+    """`EmaHook` blends the new params into the average by `decay`."""
     hook = EmaHook[LinState, LinMetrics, Params](
         decay=0.5,
         params=lambda s: s.params,
@@ -308,7 +435,14 @@ def test_ema_hook() -> None:
 
 
 def test_nan_guard_drops_bad_steps() -> None:
+    """`NanGuardHook` drops a NaN-loss step and its step count."""
+
     def poisoned():
+        """The batch stream with NaN targets in the third batch.
+
+        Yields:
+          Batches; batch 2 has NaN targets.
+        """
         for i, b in enumerate(batches()):
             yield b if i != 2 else Batch(x=b.x, y=b.y * np.nan)
 
@@ -324,6 +458,11 @@ def test_nan_guard_drops_bad_steps() -> None:
 
 
 def test_checkpoint_roundtrip(tmp_path: pathlib.Path) -> None:
+    """A checkpoint restores params and key exactly, and `fit` resumes from it.
+
+    Args:
+      tmp_path: checkpoint directory.
+    """
     task = make_task()
     manager = ocp.CheckpointManager(tmp_path)
     saved = fit(
@@ -349,5 +488,6 @@ def test_checkpoint_roundtrip(tmp_path: pathlib.Path) -> None:
 
 
 def test_metrics_scalars_are_field_names() -> None:
+    """`scalars` names each metric by its field."""
     m = LinMetrics(loss=clu_metrics.Average.from_model_output(jnp.array([1.0, 3.0])))
     assert list(metrics_lib.scalars(m)) == [("loss", 2.0)]

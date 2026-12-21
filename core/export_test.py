@@ -9,6 +9,11 @@ from core.optim import AdamW, Constant, OptimConfig
 
 
 def test_config_yaml_names_union_choices(tmp_path: pathlib.Path) -> None:
+    """config.yaml round-trips `to_plain` and names each union choice by `kind`.
+
+    Args:
+      tmp_path: the run's workdir.
+    """
     cfg = ExperimentConfig(
         task=LoopConfig(num_steps=10),
         loop=LoopConfig(num_steps=10),
@@ -24,6 +29,11 @@ def test_config_yaml_names_union_choices(tmp_path: pathlib.Path) -> None:
 
 
 def test_csv_is_sparse_and_survives_resume(tmp_path: pathlib.Path) -> None:
+    """The CSV leaves missing values blank and keeps earlier rows across a resume.
+
+    Args:
+      tmp_path: holds the CSV.
+    """
     path = tmp_path / "metrics.csv"
     writer = CsvWriter.create(path)
     writer.write_scalars(10, [("train/loss", 2.0)])

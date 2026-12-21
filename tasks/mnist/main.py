@@ -28,6 +28,14 @@ _NUM_STEPS = flags.DEFINE_integer("num_steps", 3000, "Train steps.")
 
 
 def main(argv: list[str]) -> None:
+    """Train the MLP on MNIST from flags, resuming from the latest checkpoint.
+
+    Logs train metrics every 100 steps, evaluates on the test split every
+    1000, checkpoints at the end, and logs the final test accuracy.
+
+    Args:
+      argv: command-line arguments left after flag parsing; unused.
+    """
     del argv
     distributed.initialize(launch.from_flags())
     launch.shape_checks_from_flags()

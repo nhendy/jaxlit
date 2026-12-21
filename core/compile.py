@@ -27,6 +27,12 @@ def stack[BatchT](batches: Sequence[BatchT]) -> BatchT:
 
     The result has the same *type* as each input, with every leaf one rank
     higher; that is what `lax.scan` slices back apart.
+
+    Args:
+      batches: K batches with identical structure and leaf shapes.
+
+    Returns:
+      One batch of NumPy leaves, each `(K, *leaf_shape)`.
     """
     return jax.tree.map(lambda *xs: np.stack(xs), *batches)
 
@@ -46,16 +52,49 @@ def compile_train[StateT, BatchT, MetricsT: Metrics](
     are donated, so the old state's memory is reused); stacked batches are
     split over the data axes; metrics come back replicated, so every process
     can read them.
+
+    Args:
+      task: supplies `train_step`.
+      steps_per_call: K, the train steps per call.
+      hooks: post-step transforms composed into each step, in order.
+      inner_loop: `lax.scan` over the K steps, or K unrolled copies.
+      partitioner: the device mesh.
+      state_shardings: the state's sharding tree, for input and output.
+
+    Returns:
+      The compiled multi-step function. Its batch argument has a leading axis
+      of K (see `stack`).
+
+    Raises:
+      ValueError: if `steps_per_call < 1`.
     """
     if steps_per_call < 1:
         raise ValueError(f"steps_per_call must be >= 1, got {steps_per_call}")
     step = with_hooks(task.train_step, hooks)
 
     def scanned(state: StateT, batches: BatchT) -> tuple[StateT, MetricsT]:
+        """K steps under `lax.scan`, compiled once.
+
+        Args:
+          state: the state before the first step.
+          batches: K stacked batches.
+
+        Returns:
+          `(state, metrics)`: the state after K steps, metrics merged over them.
+        """
         state, stacked = jax.lax.scan(step, state, batches, length=steps_per_call)
         return state, metrics_lib.reduce_stacked(stacked)
 
     def unrolled(state: StateT, batches: BatchT) -> tuple[StateT, MetricsT]:
+        """K inlined copies of the step.
+
+        Args:
+          state: the state before the first step.
+          batches: K stacked batches.
+
+        Returns:
+          `(state, metrics)`: the state after K steps, metrics merged over them.
+        """
         outs: list[MetricsT] = []
         for i in range(steps_per_call):
             state, m = step(state, jax.tree.map(lambda x: x[i], batches))

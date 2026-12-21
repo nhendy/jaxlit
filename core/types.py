@@ -58,6 +58,15 @@ def jit[**P, R](
     jax types the call of a jitted function as returning `Any`, which would
     erase every type parameter flowing through the loop. Shardings left as None
     are not passed at all, so jax infers them from the arguments.
+
+    Args:
+      fn: the function to compile.
+      in_shardings: forwarded to `jax.jit` when not None.
+      out_shardings: forwarded to `jax.jit` when not None.
+      donate_argnums: positional arguments whose buffers may be reused.
+
+    Returns:
+      The jitted function, typed as `fn`.
     """
     kwargs: dict[str, Any] = {}
     if in_shardings is not None:

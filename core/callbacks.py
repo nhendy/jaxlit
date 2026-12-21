@@ -37,6 +37,8 @@ from core.writers import MetricWriter
 
 
 class Control(enum.Enum):
+    """A callback's verdict after firing: keep training or stop the loop."""
+
     CONTINUE = enum.auto()
     STOP = enum.auto()
 
@@ -49,16 +51,22 @@ class Split(enum.Enum):
 
 
 class Direction(enum.Enum):
+    """Whether `EarlyStop`'s monitored value should go down or up."""
+
     MINIMIZE = enum.auto()
     MAXIMIZE = enum.auto()
 
 
 @attrs.frozen(kw_only=True)
 class Every:
-    """Fire whenever the step crosses a multiple of `n` -- and, with
-    `and_at_end`, after the final step too (once, even if it is a multiple)."""
+    """Fire whenever the step crosses a multiple of `n`.
 
+    With `and_at_end`, also after the final step (once, even if it is a multiple).
+    """
+
+    # Fire every `n` steps.
     n: int = attrs.field(validator=v.gt(0))
+    # Also fire after the final step.
     and_at_end: bool = False
 
 
@@ -75,6 +83,15 @@ def fires(trigger: Trigger, *, before: int, after: int, final: bool) -> bool:
 
     Crossing rather than divisibility, so `Every(100)` still fires once per
     hundred steps when `steps_per_call` does not divide 100.
+
+    Args:
+      trigger: when the callback wants to fire.
+      before: the step count before the iteration.
+      after: the step count after it.
+      final: whether this is the loop's last iteration.
+
+    Returns:
+      True if the callback should fire now.
     """
     match trigger:
         case Every(n=n, and_at_end=and_at_end):
@@ -87,12 +104,15 @@ def fires(trigger: Trigger, *, before: int, after: int, final: bool) -> bool:
 class StepEvent[StateT, MetricsT]:
     """What a callback sees after a loop iteration. Host side, never traced."""
 
+    # Step count after this iteration.
     step: int
+    # The train state after this iteration.
     state: StateT
     # Train steps run in this iteration (`steps_per_call`).
     num_steps: int
     # Merged over those steps.
     metrics: MetricsT
+    # Whether this is the loop's last iteration.
     final: bool
     # Params and FLOPs per step, measured once when `fit` starts.
     summary: ModelSummary | None = None
@@ -104,20 +124,67 @@ class StepEvent[StateT, MetricsT]:
 
 @attrs.frozen(kw_only=True)
 class Callback[StateT, MetricsT, CbStateT](abc.ABC):
+    """A frozen description of a host-side side effect, run between compiled calls.
+
+    Whatever it accumulates lives in the `CbStateT` the loop threads through
+    `begin`, `observe`, `fire` and `end`; the callback object never mutates.
+    """
+
+    # When `fire` runs; `observe` runs every iteration.
     trigger: Trigger
 
     @abc.abstractmethod
-    def begin(self, state: StateT) -> CbStateT: ...
+    def begin(self, state: StateT) -> CbStateT:
+        """Initial callback state, once before the first step.
+
+        Args:
+          state: the train state the loop starts (or resumes) from.
+
+        Returns:
+          The callback's initial state.
+        """
+        ...
 
     def observe(self, cb: CbStateT, event: StepEvent[StateT, MetricsT]) -> CbStateT:
+        """Cheap per-iteration accumulation; runs after every loop iteration.
+
+        The default keeps `cb` unchanged.
+
+        Args:
+          cb: this callback's state from `begin` or the previous call.
+          event: the loop iteration just finished.
+
+        Returns:
+          The updated callback state.
+        """
         return cb
 
     @abc.abstractmethod
     def fire(
         self, cb: CbStateT, event: StepEvent[StateT, MetricsT]
-    ) -> tuple[CbStateT, Control]: ...
+    ) -> tuple[CbStateT, Control]:
+        """The expensive part -- log, save, evaluate, decide to stop -- when `trigger` fires.
+
+        Runs after `observe` in the same iteration.
+
+        Args:
+          cb: this callback's state from `begin` or the previous call.
+          event: the loop iteration that triggered the firing.
+
+        Returns:
+          `(cb, control)`: the updated callback state and whether to keep training.
+        """
+        ...
 
     def end(self, cb: CbStateT, state: StateT) -> None:
+        """Final cleanup after the loop exits, however it exits normally.
+
+        The default does nothing.
+
+        Args:
+          cb: this callback's state from `begin` or the previous call.
+          state: the final train state.
+        """
         return None
 
 
@@ -126,13 +193,19 @@ class Callback[StateT, MetricsT, CbStateT](abc.ABC):
 
 @attrs.frozen(kw_only=True)
 class LogState[MetricsT]:
+    """`LogMetrics`'s accumulation between firings."""
+
+    # Train metrics merged since the previous firing; None right after one.
     pending: MetricsT | None
-    # Steps and wall time since the previous firing.
+    # Train steps since the previous firing.
     steps: int
+    # `time.perf_counter()` at the previous firing, or at `begin`.
     since: float
-    # Of the wall time since `since`, how much `fit` spent waiting for data,
-    # and preparing it (stack + host-to-device copy).
+    # `time.perf_counter()` at `begin`.
+    started: float
+    # Of the wall time since `since`, how much `fit` spent waiting for data...
     data_seconds: float = 0.0
+    # ...and preparing it (stack + host-to-device copy).
     prep_seconds: float = 0.0
     # Whether the run's constant `model/*` scalars have been written yet.
     reported: bool = False
@@ -144,18 +217,42 @@ class LogMetrics[StateT, MetricsT: Metrics](
 ):
     """Merge train metrics between firings, then write their mean."""
 
+    # Where the scalars go.
     writer: MetricWriter
     # Logged as train/learning_rate when set: `OptimConfig.schedule()`. Read at
     # the step count, so only right where one train step is one optimizer
     # update (not PPO, which updates per minibatch).
     learning_rate: optax.Schedule | None = None
 
+    # Global environment transitions collected by one train step, when applicable.
+    transitions_per_step: int | None = attrs.field(
+        default=None, validator=v.optional(v.gt(0))
+    )
+
     def begin(self, state: StateT) -> LogState[MetricsT]:
-        return LogState(pending=None, steps=0, since=time.perf_counter())
+        """Start the clocks, with nothing accumulated yet.
+
+        Args:
+          state: the train state the loop starts from; unused.
+
+        Returns:
+          An empty `LogState` timed from now.
+        """
+        now = time.perf_counter()
+        return LogState(pending=None, steps=0, since=now, started=now)
 
     def observe(
         self, cb: LogState[MetricsT], event: StepEvent[StateT, MetricsT]
     ) -> LogState[MetricsT]:
+        """Merge this iteration's metrics, step count and input timings into `cb`.
+
+        Args:
+          cb: this callback's state from `begin` or the previous call.
+          event: the loop iteration just finished.
+
+        Returns:
+          `cb` with the iteration folded in.
+        """
         pending = (
             event.metrics
             if cb.pending is None
@@ -172,11 +269,28 @@ class LogMetrics[StateT, MetricsT: Metrics](
     def fire(
         self, cb: LogState[MetricsT], event: StepEvent[StateT, MetricsT]
     ) -> tuple[LogState[MetricsT], Control]:
+        """Write the merged train metrics and throughput, then reset the accumulation.
+
+        Blocks on the state and pending metrics before reading the clock, so the
+        timings cover finished device work. Writes `train/*` scalars (metrics,
+        steps/s, input-wait and host-prep fractions, device memory, optional
+        transitions/s, learning rate, TFLOP/s and HBM bandwidth), plus the
+        constant `model/*` scalars on the first firing with a summary. Flushes the
+        writer.
+
+        Args:
+          cb: this callback's state from `begin` or the previous call. Must hold metrics: `observe` runs first.
+          event: the loop iteration that triggered the firing.
+
+        Returns:
+          `(cb, control)`: a fresh `LogState` timed from now, and always
+          `Control.CONTINUE`.
+        """
         assert cb.pending is not None, "observe runs before fire"
         prefix = f"{Split.TRAIN.value}/"
+        # Drain asynchronous work only at log boundaries, before reading the clock.
+        jax.block_until_ready((event.state, cb.pending))
         now = time.perf_counter()
-        # Averaged since the previous firing: with async dispatch, timing a
-        # single call measures only how long it took to enqueue.
         elapsed = now - cb.since
         steps_per_sec = cb.steps / elapsed
         scalars = [
@@ -191,6 +305,16 @@ class LogMetrics[StateT, MetricsT: Metrics](
             (f"{prefix}host_prep_frac", cb.prep_seconds / elapsed),
             *stats.device_memory(),
         ]
+        if self.transitions_per_step is not None:
+            scalars.extend(
+                [
+                    (
+                        f"{prefix}transitions_per_sec",
+                        steps_per_sec * self.transitions_per_step,
+                    ),
+                    (f"{prefix}elapsed_seconds", now - cb.started),
+                ]
+            )
         if self.learning_rate is not None:
             lr = self.learning_rate(event.step)
             scalars.append((f"{prefix}learning_rate", float(np.asarray(lr))))
@@ -216,16 +340,31 @@ class LogMetrics[StateT, MetricsT: Metrics](
         self.writer.flush()
         reported = cb.reported or event.summary is not None
         return (
-            LogState(pending=None, steps=0, since=now, reported=reported),
+            LogState(
+                pending=None, steps=0, since=now, started=cb.started, reported=reported
+            ),
             Control.CONTINUE,
         )
 
     def end(self, cb: LogState[MetricsT], state: StateT) -> None:
+        """Flush the writer.
+
+        Args:
+          cb: this callback's state from `begin` or the previous call. Unused.
+          state: the final train state; unused.
+        """
         self.writer.flush()
 
 
 def _summary_scalars(summary: ModelSummary) -> list[tuple[str, float]]:
-    """Constants of the run, written once so they land in W&B and the CSV."""
+    """Constants of the run, written once so they land in W&B and the CSV.
+
+    Args:
+      summary: the model summary `fit` measured at start.
+
+    Returns:
+      `model/*` `(name, value)` pairs; optional parts are omitted when unknown.
+    """
     out = [("model/flops_per_step", summary.flops.per_step)]
     if summary.flops.per_example is not None:
         out.append(("model/flops_per_example", summary.flops.per_example))
@@ -251,22 +390,42 @@ class DataProgress[StateT, MetricsT](Callback[StateT, MetricsT, None]):
     Raw counts ride along under data/*_examples.
     """
 
+    # Where the scalars go.
     writer: MetricWriter
     # Examples per train step, across every process.
     global_batch_size: int = attrs.field(validator=v.gt(0))
+    # Examples in the training set.
     train_examples: int = attrs.field(validator=v.gt(0))
     # Every example the training set could have been: the full train split.
     train_pool: int = attrs.field(validator=v.gt(0))
+    # Examples in the eval set.
     eval_examples: int = attrs.field(validator=v.ge(0))
     # What the eval examples are drawn from (e.g. all of a validation split).
     eval_pool: int = attrs.field(validator=v.gt(0))
 
     def begin(self, state: StateT) -> None:
+        """No state to keep.
+
+        Args:
+          state: the train state the loop starts from; unused.
+
+        Returns:
+          None.
+        """
         return None
 
     def fire(
         self, cb: None, event: StepEvent[StateT, MetricsT]
     ) -> tuple[None, Control]:
+        """Write the `data/*` progress and size scalars at `event.step`.
+
+        Args:
+          cb: unused; always None.
+          event: the loop iteration that triggered the firing.
+
+        Returns:
+          `(None, Control.CONTINUE)`.
+        """
         seen = event.step * self.global_batch_size
         self.writer.write_scalars(
             event.step,
@@ -294,9 +453,26 @@ type EvalStep[StateT, BatchT, EvalMetricsT] = Callable[
 def compile_eval[StateT, BatchT, EvalMetricsT: Metrics](
     task: Task[StateT, BatchT, Any, EvalMetricsT], partitioner: Partitioner
 ) -> EvalStep[StateT, BatchT, EvalMetricsT]:
-    """`task.eval_step` jitted, with metrics returned replicated."""
+    """`task.eval_step` jitted, with metrics returned replicated.
+
+    Args:
+      task: supplies `eval_step`.
+      partitioner: the mesh; metrics come back replicated over it.
+
+    Returns:
+      A compiled `(state, EvalBatch) -> metrics` function.
+    """
 
     def step(state: StateT, batch: EvalBatch[BatchT]) -> EvalMetricsT:
+        """Unpack an `EvalBatch` into `eval_step`'s batch and mask.
+
+        Args:
+          state: the state to evaluate.
+          batch: a padded global batch and its validity mask.
+
+        Returns:
+          The batch's eval metrics.
+        """
         return task.eval_step(state, batch.batch, batch.mask)
 
     return jit(step, out_shardings=partitioner.replicated)
@@ -314,6 +490,20 @@ def evaluate[StateT, BatchT, EvalMetricsT: Metrics](
 
     `batches` are process-local; see `Partitioner.eval_batches` for how they
     are padded and kept in lockstep across processes.
+
+    Args:
+      task: supplies `eval_step`.
+      state: the state to evaluate; not modified.
+      batches: this process's eval batches; iterated once.
+      partitioner: the mesh `state` lives on. Defaults to every device.
+      eval_step: a step from `compile_eval`, to reuse its compilation. Defaults
+        to compiling one now.
+
+    Returns:
+      The metrics merged over all batches.
+
+    Raises:
+      ValueError: if `batches` is empty.
     """
     partitioner = Partitioner.create() if partitioner is None else partitioner
     step = compile_eval(task, partitioner) if eval_step is None else eval_step
@@ -328,6 +518,9 @@ def evaluate[StateT, BatchT, EvalMetricsT: Metrics](
 
 @attrs.frozen(kw_only=True)
 class EvalState[EvalMetricsT]:
+    """`Evaluate`'s state: the latest result."""
+
+    # Metrics of the most recent firing; None before the first.
     last: EvalMetricsT | None
 
 
@@ -341,11 +534,15 @@ class Evaluate[StateT, BatchT, MetricsT, EvalMetricsT: Metrics](
     tuple, a Grain dataset) -- not a generator.
     """
 
+    # Supplies `eval_step`.
     task: Task[StateT, BatchT, MetricsT, EvalMetricsT]
+    # Process-local eval batches; re-iterated on every firing.
     batches: Iterable[BatchT]
+    # Where the scalars go.
     writer: MetricWriter
     # Must be the one `fit` trains on.
     partitioner: Partitioner = attrs.field(factory=Partitioner.create)
+    # Compiled once, at construction.
     eval_step: EvalStep[StateT, BatchT, EvalMetricsT] = attrs.field(
         init=False,
         default=attrs.Factory(
@@ -354,11 +551,31 @@ class Evaluate[StateT, BatchT, MetricsT, EvalMetricsT: Metrics](
     )
 
     def begin(self, state: StateT) -> EvalState[EvalMetricsT]:
+        """Start with no result.
+
+        Args:
+          state: the train state the loop starts from; unused.
+
+        Returns:
+          An `EvalState` with no result.
+        """
         return EvalState(last=None)
 
     def fire(
         self, cb: EvalState[EvalMetricsT], event: StepEvent[StateT, MetricsT]
     ) -> tuple[EvalState[EvalMetricsT], Control]:
+        """Evaluate `event.state` over `batches` and write `eval/*` scalars.
+
+        Flushes the writer.
+
+        Args:
+          cb: this callback's state from `begin` or the previous call. Unused.
+          event: the loop iteration that triggered the firing.
+
+        Returns:
+          `(cb, control)`: the state holding this result, and always
+          `Control.CONTINUE`.
+        """
         result = evaluate(
             self.task,
             event.state,
@@ -373,6 +590,12 @@ class Evaluate[StateT, BatchT, MetricsT, EvalMetricsT: Metrics](
         return EvalState(last=result), Control.CONTINUE
 
     def end(self, cb: EvalState[EvalMetricsT], state: StateT) -> None:
+        """Flush the writer.
+
+        Args:
+          cb: this callback's state from `begin` or the previous call. Unused.
+          state: the final train state; unused.
+        """
         self.writer.flush()
 
 
@@ -381,7 +604,11 @@ class Evaluate[StateT, BatchT, MetricsT, EvalMetricsT: Metrics](
 
 @attrs.frozen(kw_only=True)
 class StopState:
+    """`EarlyStop`'s state: the best value so far and the firings since."""
+
+    # Best monitored value so far; None before the first firing.
     best: float | None
+    # Consecutive firings without an improvement.
     bad_firings: int
 
 
@@ -393,17 +620,43 @@ class EarlyStop[StateT, MetricsT](Callback[StateT, MetricsT, StopState]):
     metric name.
     """
 
+    # Reads the value to watch from the train metrics.
     monitor: Callable[[MetricsT], jax.Array]
+    # Whether lower or higher is better.
     direction: Direction
+    # Bad firings in a row that stop training.
     patience: int = attrs.field(validator=v.gt(0))
+    # How much better than the best a value must be to count.
     min_delta: float = attrs.field(default=0.0, validator=v.ge(0.0))
 
     def begin(self, state: StateT) -> StopState:
+        """Start with no best value.
+
+        Args:
+          state: the train state the loop starts from; unused.
+
+        Returns:
+          A `StopState` with no best value and no bad firings.
+        """
         return StopState(best=None, bad_firings=0)
 
     def fire(
         self, cb: StopState, event: StepEvent[StateT, MetricsT]
     ) -> tuple[StopState, Control]:
+        """Compare the monitored value with the best so far.
+
+        An improvement must beat the best by more than `min_delta`; it resets the
+        count of bad firings.
+
+        Args:
+          cb: this callback's state from `begin` or the previous call.
+          event: the loop iteration that triggered the firing; its train metrics
+            are read through `monitor`.
+
+        Returns:
+          `(cb, control)`: the updated best and bad-firing count, and
+          `Control.STOP` once `patience` bad firings in a row are reached.
+        """
         value = float(self.monitor(event.metrics))
         sign = 1.0 if self.direction is Direction.MINIMIZE else -1.0
         if cb.best is None or sign * (cb.best - value) > self.min_delta:
@@ -420,18 +673,42 @@ class EarlyStop[StateT, MetricsT](Callback[StateT, MetricsT, StopState]):
 class Checkpoint[StateT, MetricsT](Callback[StateT, MetricsT, None]):
     """Save the full state with orbax. Restore with `restore_latest`."""
 
+    # Orbax manager of the checkpoint directory.
     manager: ocp.CheckpointManager
 
     def begin(self, state: StateT) -> None:
+        """No state to keep.
+
+        Args:
+          state: the train state the loop starts from; unused.
+
+        Returns:
+          None.
+        """
         return None
 
     def fire(
         self, cb: None, event: StepEvent[StateT, MetricsT]
     ) -> tuple[None, Control]:
+        """Save `event.state` at `event.step`; orbax writes it asynchronously.
+
+        Args:
+          cb: unused; always None.
+          event: the loop iteration that triggered the firing.
+
+        Returns:
+          `(None, Control.CONTINUE)`.
+        """
         self.manager.save(event.step, args=ocp.args.StandardSave(event.state))
         return None, Control.CONTINUE
 
     def end(self, cb: None, state: StateT) -> None:
+        """Wait for any in-flight save to finish.
+
+        Args:
+          cb: unused; always None.
+          state: the final train state; unused.
+        """
         self.manager.wait_until_finished()
 
 
@@ -443,6 +720,13 @@ def restore_latest[StateT](
     `abstract` is typically `Partitioner.abstract_state(task.init, rng, example,
     sharding)`: its leaves carry shardings, so each process restores only its
     own shards, straight into the layout `fit` trains in.
+
+    Args:
+      manager: the checkpoint directory's manager.
+      abstract: shapes, dtypes and shardings to restore into.
+
+    Returns:
+      The restored state, or None if `manager` has no checkpoint.
     """
     step = manager.latest_step()
     if step is None:

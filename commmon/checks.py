@@ -23,7 +23,11 @@ _current: bool | None = None
 
 
 def set_shape_checks(enabled: bool) -> None:
-    """Turn eincheck on or off for this whole process. Cheap when unchanged."""
+    """Turn eincheck on or off for this whole process. Cheap when unchanged.
+
+    Args:
+      enabled: whether eincheck's runtime checks run.
+    """
     global _current
     if _current is enabled:
         return
@@ -35,5 +39,9 @@ def set_shape_checks(enabled: bool) -> None:
 
 
 def shape_checks_enabled() -> bool:
-    """The current setting; eincheck's default, on, until `set_shape_checks`."""
+    """The current setting; eincheck's default, on, until `set_shape_checks`.
+
+    Returns:
+      Whether shape checks are on in this process.
+    """
     return True if _current is None else _current

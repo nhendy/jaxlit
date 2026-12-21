@@ -34,21 +34,33 @@ _MODULE_DEPTH = 2
 
 @attrs.frozen(kw_only=True)
 class ModuleParams:
+    """Parameter count of one module, at `_MODULE_DEPTH` levels deep."""
+
+    # Module path, e.g. `params/Block_0`.
     path: str
+    # Parameters under it.
     count: int
 
 
 @attrs.frozen(kw_only=True)
 class ParamStats:
+    """Size of the parameters and optimizer state, with a per-module breakdown."""
+
+    # Total parameters.
     count: int
+    # Total parameter bytes.
     bytes: int
     # Optimizer state, e.g. Adam's two moments: usually 2x the params.
     optimizer_bytes: int
+    # Per-module counts.
     modules: tuple[ModuleParams, ...]
 
 
 @attrs.frozen(kw_only=True)
 class FlopStats:
+    """Matmul + conv FLOPs of one train step."""
+
+    # FLOPs of one train step, whole job.
     per_step: float
     # None for a task with no batch dimension (RL's `NoBatch`).
     per_example: float | None
@@ -58,8 +70,11 @@ class FlopStats:
 
 @attrs.frozen(kw_only=True)
 class ModelSummary:
+    """What `fit` measures about the model once, before the first step."""
+
     # None when the state is not a `TrainState`.
     params: ParamStats | None
+    # Step FLOPs.
     flops: FlopStats
     # Bytes one train step reads and writes in device memory, per device: XLA's
     # estimate for the compiled step (each fused kernel's inputs and outputs;
@@ -71,7 +86,9 @@ class ModelSummary:
 class DeviceBandwidth:
     """Peak memory bandwidth of a device, by its `jax.Device.device_kind`."""
 
+    # `jax.Device.device_kind`, exactly.
     kind: str
+    # Vendor peak.
     gb_per_sec: float
 
 
@@ -91,7 +108,14 @@ PEAK_BANDWIDTH = (
 
 
 def peak_bandwidth(kind: str) -> float | None:
-    """Peak GB/s of a device kind, or None if not in `PEAK_BANDWIDTH`."""
+    """Peak memory bandwidth of a device kind.
+
+    Args:
+      kind: a `jax.Device.device_kind`, matched exactly.
+
+    Returns:
+      Peak GB/s, or None if `kind` is not in `PEAK_BANDWIDTH`.
+    """
     return next((d.gb_per_sec for d in PEAK_BANDWIDTH if d.kind == kind), None)
 
 
@@ -99,6 +123,14 @@ def peak_bandwidth(kind: str) -> float | None:
 
 
 def _nbytes(tree: Any) -> int:
+    """Total bytes of the array leaves of a tree, PRNG keys excluded.
+
+    Args:
+      tree: any pytree; leaves without a dtype are skipped.
+
+    Returns:
+      The sum of each leaf's element count times its item size.
+    """
     return sum(
         math.prod(np.shape(x)) * np.dtype(x.dtype).itemsize
         for x in jax.tree.leaves(tree)
@@ -107,6 +139,15 @@ def _nbytes(tree: Any) -> int:
 
 
 def param_stats(params: Any, opt_state: Any = None) -> ParamStats:
+    """Parameter count and bytes, per module and in total.
+
+    Args:
+      params: the parameters; logical partitioning boxes are unwrapped.
+      opt_state: the optimizer state, or None to report 0 optimizer bytes.
+
+    Returns:
+      The totals and a breakdown by the first `_MODULE_DEPTH` path keys.
+    """
     params = nn.unbox(params)
     totals: dict[str, int] = {}
     for path, leaf in jax.tree_util.tree_leaves_with_path(params):
@@ -126,17 +167,38 @@ def param_stats(params: Any, opt_state: Any = None) -> ParamStats:
 
 @attrs.frozen(kw_only=True)
 class _Count:
+    """A FLOP count, and whether it is only a lower bound."""
+
+    # Counted FLOPs.
     flops: float
+    # Whether a `while_loop` body was counted only once.
     lower_bound: bool
 
 
 def _shape(var: Any) -> tuple[int, ...]:
-    """A jaxpr variable's shape. Its `aval` is a ShapedArray for every array
-    the counted primitives see; the type checker only knows `AbstractValue`."""
+    """A jaxpr variable's shape.
+
+    Its `aval` is a ShapedArray for every array the counted primitives see;
+    the type checker only knows `AbstractValue`.
+
+    Args:
+      var: a jaxpr variable.
+
+    Returns:
+      Its shape.
+    """
     return tuple(var.aval.shape)
 
 
 def _dot_flops(eqn: jcore.JaxprEqn) -> float:
+    """FLOPs of one `dot_general`: 2 x output elements x contracted size.
+
+    Args:
+      eqn: a `dot_general` equation.
+
+    Returns:
+      Its multiply-add FLOPs.
+    """
     (lhs_contract, _), _ = eqn.params["dimension_numbers"]
     lhs = _shape(eqn.invars[0])
     k = math.prod(lhs[d] for d in lhs_contract)
@@ -144,6 +206,16 @@ def _dot_flops(eqn: jcore.JaxprEqn) -> float:
 
 
 def _conv_flops(eqn: jcore.JaxprEqn) -> float:
+    """FLOPs of one `conv_general_dilated`.
+
+    2 x output elements x (in-channels per group x kernel window).
+
+    Args:
+      eqn: a `conv_general_dilated` equation.
+
+    Returns:
+      Its multiply-add FLOPs.
+    """
     rhs = _shape(eqn.invars[1])
     out_feature_dim = eqn.params["dimension_numbers"].rhs_spec[0]
     # Per output element: in-channels-per-group x kernel window, multiply-adds.
@@ -152,6 +224,15 @@ def _conv_flops(eqn: jcore.JaxprEqn) -> float:
 
 
 def _sub_jaxprs(value: object) -> Iterable[jcore.Jaxpr]:
+    """The jaxprs nested in one equation parameter.
+
+    Args:
+      value: an equation parameter: a jaxpr, a closed jaxpr, a sequence of
+        them, or anything else.
+
+    Yields:
+      Each nested jaxpr, unwrapped from any `ClosedJaxpr`.
+    """
     if isinstance(value, jcore.ClosedJaxpr):
         yield value.jaxpr
     elif isinstance(value, jcore.Jaxpr):
@@ -162,6 +243,18 @@ def _sub_jaxprs(value: object) -> Iterable[jcore.Jaxpr]:
 
 
 def _count(jaxpr: jcore.Jaxpr) -> _Count:
+    """Matmul + conv FLOPs of a jaxpr, recursing into sub-jaxprs.
+
+    `scan` bodies are multiplied by their length; a `cond` counts its most
+    expensive branch; a `while` body with FLOPs is counted once and marks the
+    result a lower bound.
+
+    Args:
+      jaxpr: the jaxpr to count.
+
+    Returns:
+      The FLOPs and whether they are a lower bound.
+    """
     flops, lower = 0.0, False
     for eqn in jaxpr.eqns:
         name = eqn.primitive.name
@@ -187,7 +280,17 @@ def _count(jaxpr: jcore.Jaxpr) -> _Count:
 
 
 def step_flops(fn: Any, *args: Any) -> _Count:
-    """Matmul + conv FLOPs of one call of `fn(*args)`, scans unrolled."""
+    """Matmul + conv FLOPs of one call of `fn(*args)`, scans unrolled.
+
+    Traces `fn`; does not compile or run it.
+
+    Args:
+      fn: the function to count.
+      *args: its arguments; only shapes and dtypes matter.
+
+    Returns:
+      The FLOPs and whether they are a lower bound.
+    """
     return _count(jax.make_jaxpr(fn)(*args).jaxpr)
 
 
@@ -199,6 +302,14 @@ def step_bytes(fn: Any, *args: Any) -> float | None:
 
     Compiles `fn` -- a one-off cost at startup. One step, not the loop's
     scanned chunk: XLA's cost analysis counts a scan body once.
+
+    Args:
+      fn: the function to compile.
+      *args: its arguments.
+
+    Returns:
+      Bytes read and written in device memory, or None if the backend does not
+      report it.
     """
     analysis = jax.jit(fn).lower(*args).compile().cost_analysis()
     if isinstance(analysis, list):  # older jax: one entry per device program
@@ -212,8 +323,16 @@ def step_bytes(fn: Any, *args: Any) -> float | None:
 def summarize[StateT, BatchT](
     task: Task[StateT, BatchT, Any, Any], state: StateT, batch: BatchT
 ) -> ModelSummary:
-    """Params of `state`, and FLOPs and memory traffic of one
-    `task.train_step` on the global `batch`."""
+    """Params of `state`, and FLOPs and memory traffic of one `task.train_step`.
+
+    Args:
+      task: supplies `train_step`.
+      state: the initial state; params are counted only for a `TrainState`.
+      batch: one global batch.
+
+    Returns:
+      The summary; FLOPs per example only when the batch has a batch dim.
+    """
     count = step_flops(task.train_step, state, batch)
     size = batch_size_of(batch)
     params = (
@@ -233,6 +352,15 @@ def summarize[StateT, BatchT](
 
 
 def _human(x: float, unit: str = "") -> str:
+    """A number with an SI prefix, two decimals.
+
+    Args:
+      x: the number.
+      unit: appended after the prefix, e.g. "B" or "FLOP".
+
+    Returns:
+      E.g. "1.23 GFLOP".
+    """
     for scale, suffix in ((1e15, "P"), (1e12, "T"), (1e9, "G"), (1e6, "M"), (1e3, "K")):
         if abs(x) >= scale:
             return f"{x / scale:.2f} {suffix}{unit}"
@@ -240,7 +368,15 @@ def _human(x: float, unit: str = "") -> str:
 
 
 def describe(summary: ModelSummary) -> Sequence[str]:
-    """Human-readable lines, for the log at the start of `fit`."""
+    """Human-readable lines, for the log at the start of `fit`.
+
+    Args:
+      summary: the model summary.
+
+    Returns:
+      Param totals, a per-module table sorted by size, step FLOPs and memory
+      traffic.
+    """
     lines: list[str] = []
     if summary.params is not None:
         p = summary.params
@@ -272,6 +408,11 @@ def describe(summary: ModelSummary) -> Sequence[str]:
 
 
 def log(summary: ModelSummary) -> None:
+    """Log `describe(summary)`, one line per entry.
+
+    Args:
+      summary: the model summary.
+    """
     for line in describe(summary):
         logging.info("%s", line)
 
@@ -283,14 +424,25 @@ def device_memory() -> list[tuple[str, float]]:
     75% by default), so `nvidia-smi` shows the pool, not the use. The
     allocator's own counters are the real numbers: `in_use` now, `peak` since
     start (the one to size batches by), and `limit`, the pool. Maxed over local
-    devices, which hold the same layout. Empty where the backend keeps no
-    stats (CPU).
+    devices, which hold the same layout.
+
+    Returns:
+      `device/memory_*_gb` scalars; empty where the backend keeps no stats
+      (CPU).
     """
     stats = [s for d in jax.local_devices() if (s := d.memory_stats()) is not None]
     if not stats:
         return []
 
     def most(key: str) -> float:
+        """The largest value of one allocator counter over local devices.
+
+        Args:
+          key: the `memory_stats()` key.
+
+        Returns:
+          The maximum in GB; a missing key counts as 0.
+        """
         return max(float(s.get(key, 0)) for s in stats) / 1e9
 
     return [

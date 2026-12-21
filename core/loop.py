@@ -142,7 +142,17 @@ def _summarize[StateT, BatchT](
 ) -> stats.ModelSummary:
     """Log the model table and step FLOPs once, before the first step runs.
 
-    Traced, not run: costs one extra trace of the step, no compile.
+    Traced, not run: costs one extra trace of the step, no compile. Logging
+    happens on the primary process only.
+
+    Args:
+      task: supplies `describe` and the step to trace.
+      state: the initial state.
+      local_batch: this process's first batch.
+      partitioner: the mesh, to globalize `local_batch`.
+
+    Returns:
+      The parameter count, FLOPs and bytes per step.
     """
     table = task.describe(local_batch)
     if table is not None and is_primary():

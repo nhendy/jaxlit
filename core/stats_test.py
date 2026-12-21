@@ -14,6 +14,7 @@ from core.types import Variables
 
 
 def test_matmul() -> None:
+    """A matmul counts 2 x m x k x n FLOPs."""
     a, b = jnp.ones((8, 32)), jnp.ones((32, 16))
     assert step_flops(jnp.matmul, a, b).flops == 2 * 8 * 32 * 16
 
@@ -22,6 +23,15 @@ def test_scan_multiplies_by_length() -> None:
     """XLA's cost analysis counts a scan body once; this must not."""
 
     def body(w: jax.Array, x: jax.Array) -> tuple[jax.Array, None]:
+        """Multiply the slice by the carry.
+
+        Args:
+          w: the carry.
+          x: one `(16, 16)` slice of the scanned input.
+
+        Returns:
+          `(x @ w, None)`.
+        """
         return x @ w, None
 
     w, xs = jnp.ones((16, 16)), jnp.ones((10, 16, 16))
@@ -31,13 +41,42 @@ def test_scan_multiplies_by_length() -> None:
 
 
 def test_nested_scan_and_cond() -> None:
+    """Nested scans multiply; a cond counts its costlier branch."""
+
     def inner(c: jax.Array, _: None) -> tuple[jax.Array, None]:
+        """Square the carry.
+
+        Args:
+          c: the carry.
+          _: unused; the scan has only a length.
+
+        Returns:
+          `(c @ c, None)`.
+        """
         return c @ c, None
 
     def outer(c: jax.Array, _: None) -> tuple[jax.Array, None]:
+        """Run `inner` three times.
+
+        Args:
+          c: the carry.
+          _: unused; the scan has only a length.
+
+        Returns:
+          `(inner scanned 3 times, None)`.
+        """
         return jax.lax.scan(inner, c, length=3)[0], None
 
     def f(c: jax.Array, p: jax.Array) -> jax.Array:
+        """Four `outer` steps, then a cond of three matmuls or none.
+
+        Args:
+          c: `(8, 8)` matrix.
+          p: scalar bool branch predicate.
+
+        Returns:
+          The resulting matrix.
+        """
         c = jax.lax.scan(outer, c, length=4)[0]
         # cond: the costlier branch counts.
         return jax.lax.cond(p, lambda c: c @ c @ c, lambda c: c, c)
@@ -47,7 +86,17 @@ def test_nested_scan_and_cond() -> None:
 
 
 def test_while_is_a_lower_bound() -> None:
+    """A while loop's body counts once and flags a lower bound."""
+
     def f(c: jax.Array) -> jax.Array:
+        """Square `c` until its sum reaches 1e9.
+
+        Args:
+          c: `(4, 4)` matrix.
+
+        Returns:
+          The final matrix.
+        """
         return jax.lax.while_loop(lambda c: c.sum() < 1e9, lambda c: c @ c, c)
 
     count = step_flops(f, jnp.ones((4, 4)))
@@ -56,6 +105,7 @@ def test_while_is_a_lower_bound() -> None:
 
 
 def test_conv() -> None:
+    """A conv counts 2 x outputs x (window x in-channels) FLOPs."""
     x = jnp.ones((2, 16, 16, 3))
     conv = nn.Conv(features=8, kernel_size=(3, 3), padding="SAME")
     params = conv.init(jax.random.key(0), x)
@@ -65,11 +115,20 @@ def test_conv() -> None:
 
 
 def test_grad_of_dense_is_three_matmuls_minus_input_grad() -> None:
+    """The gradient of a Dense counts forward and weight-gradient matmuls only."""
     dense = nn.Dense(16)
     x = jnp.ones((8, 32))
     params = dense.init(jax.random.key(0), x)
 
     def loss(p: Variables) -> jax.Array:
+        """Sum of the Dense's outputs.
+
+        Args:
+          p: the Dense's params.
+
+        Returns:
+          Scalar sum.
+        """
         return jnp.sum(jnp.asarray(dense.apply(p, x)))
 
     # Forward + weight gradient; the input needs no gradient.
@@ -77,9 +136,21 @@ def test_grad_of_dense_is_three_matmuls_minus_input_grad() -> None:
 
 
 def test_param_stats_groups_modules_and_counts_adam() -> None:
+    """Params are grouped per module, and Adam's state is about twice their bytes."""
+
     class Two(nn.Module):
+        """Dense(8) then Dense(4)."""
+
         @nn.compact
         def __call__(self, x: jax.Array) -> jax.Array:
+            """Apply both layers.
+
+            Args:
+              x: `(b, 3)` inputs.
+
+            Returns:
+              `(b, 4)` outputs.
+            """
             return nn.Dense(4)(nn.Dense(8)(x))
 
     params = Two().init(jax.random.key(0), jnp.ones((1, 3)))
@@ -99,15 +170,28 @@ def test_param_stats_groups_modules_and_counts_adam() -> None:
 
 @attrs.frozen
 class _FakeDevice:
+    """A device with canned allocator stats."""
+
+    # Returned by `memory_stats`.
     stats: dict[str, int] | None
 
     def memory_stats(self) -> dict[str, int] | None:
+        """The canned stats.
+
+        Returns:
+          The stats dict, or None like a backend without them.
+        """
         return self.stats
 
 
 def test_device_memory_reports_the_busiest_device(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """Each memory scalar is the maximum over local devices, in GB.
+
+    Args:
+      monkeypatch: replaces `jax.local_devices`.
+    """
     devices = [
         _FakeDevice(
             {
@@ -135,12 +219,27 @@ def test_device_memory_reports_the_busiest_device(
 def test_device_memory_is_empty_without_allocator_stats(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """No scalars when devices report no stats.
+
+    Args:
+      monkeypatch: replaces `jax.local_devices`.
+    """
     monkeypatch.setattr(jax, "local_devices", lambda: [_FakeDevice(None)])
     assert stats.device_memory() == []
 
 
 def test_step_bytes_counts_memory_traffic() -> None:
+    """Memory traffic scales with the arrays touched."""
+
     def f(x: jax.Array) -> jax.Array:
+        """Double the input.
+
+        Args:
+          x: any array.
+
+        Returns:
+          `2 * x`.
+        """
         return x * 2.0
 
     small = stats.step_bytes(f, jnp.ones((1024,), jnp.float32))
@@ -151,6 +250,7 @@ def test_step_bytes_counts_memory_traffic() -> None:
 
 
 def test_peak_bandwidth_knows_our_gpus() -> None:
+    """Known GPUs have their peak; unknown kinds get None."""
     assert stats.peak_bandwidth("NVIDIA L4") == 300.0
     assert stats.peak_bandwidth("NVIDIA GeForce RTX 4090") == 1008.0
     assert stats.peak_bandwidth("cpu") is None
