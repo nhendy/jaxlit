@@ -121,8 +121,6 @@ def test_checker_rejects_plain_classes() -> None:
     class Plain:
         """A plain class: not allowed."""
 
-        pass
-
     @dataclasses.dataclass
     class Mutable:
         """A mutable dataclass: not allowed."""

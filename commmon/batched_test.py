@@ -1,5 +1,6 @@
 """Core-rank specs: what data classes accept, and that lifting equals looping."""
 
+import dataclasses
 from types import ModuleType
 from typing import Any
 
@@ -61,7 +62,9 @@ def recenter(scene: Scene, offset: Any) -> Scene:
     """
     origin = scene.agents.position[scene.ego, -1]
     position = scene.agents.position - origin + offset[:, None]
-    return scene.replace(agents=scene.agents.replace(position=position))  # pyright: ignore
+    return dataclasses.replace(
+        scene, agents=dataclasses.replace(scene.agents, position=position)
+    )
 
 
 @batched.lift("k f 2, f 2 -> f 2, ", numpy=NumpyMode.LOOP)
@@ -299,7 +302,7 @@ def test_lift_equals_calling_per_example(
     assert out.name == scene.name
     for i in np.ndindex(batch):
         one = jax.tree.map(lambda x, i=i: x[i], scene)
-        expected = recenter.__wrapped__(one, offset[i])  # pyright: ignore
+        expected = recenter.__wrapped__(one, offset[i])  # ty: ignore[missing-attribute]
         np.testing.assert_allclose(
             out.agents.position[i], expected.agents.position, rtol=1e-5, atol=1e-6
         )

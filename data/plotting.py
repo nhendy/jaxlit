@@ -14,6 +14,7 @@ import numpy as np
 import plotly.graph_objects as go
 import tabulate
 
+from commmon.array_module import Array
 from commmon.geometry import box_corners
 from data.schema import Scenario
 from data.specs import AgentType, PolylineType
@@ -68,7 +69,7 @@ def _map_traces(scenario: Scenario) -> list[go.Scatter]:
                 x=xs,
                 y=ys,
                 mode="lines",
-                line=dict(color=style_color, width=width, dash=dash),
+                line={"color": style_color, "width": width, "dash": dash},
                 name=PolylineType(int(kind)).name.lower().replace("_", " "),
                 hoverinfo="skip",
                 legendgroup="map",
@@ -117,7 +118,7 @@ def agent_style(scenario: Scenario, i: int) -> AgentStyle:
     )
 
 
-def _bbox_trace(corners: np.ndarray, *, style: AgentStyle, detail: str) -> go.Scatter:
+def _bbox_trace(corners: Array, *, style: AgentStyle, detail: str) -> go.Scatter:
     """One filled trace for a stack of boxes, each with a spoke marking its yaw.
 
     `corners` is anything `box_corners` returns -- `(4, 2)` for a single box, or
@@ -144,7 +145,7 @@ def _bbox_trace(corners: np.ndarray, *, style: AgentStyle, detail: str) -> go.Sc
         x=xs,
         y=ys,
         mode="lines",
-        line=dict(color=style.color, width=2.0 if style.is_ego else 1.2),
+        line={"color": style.color, "width": 2.0 if style.is_ego else 1.2},
         fill="toself",
         fillcolor=_rgba(style.color, _BOX_FILL_ALPHA),
         name=f"{style.label} box",
@@ -191,8 +192,8 @@ def _agent_traces(
                 x=position[i, :split][obs, 0],
                 y=position[i, :split][obs, 1],
                 mode="lines+markers",
-                line=dict(color=color, width=3 if is_ego else 1.6),
-                marker=dict(size=4 if is_ego else 2.5),
+                line={"color": color, "width": 3 if is_ego else 1.6},
+                marker={"size": 4 if is_ego else 2.5},
                 name=label,
                 legendgroup=style.group,
                 showlegend=True,
@@ -208,11 +209,11 @@ def _agent_traces(
                     mode="lines",
                     # Future is the thing a model predicts, so it is drawn
                     # dashed -- visually "not given" rather than just another line.
-                    line=dict(
-                        color=future_color or color,
-                        width=3.0 if is_ego else 2.2,
-                        dash="dash",
-                    ),
+                    line={
+                        "color": future_color or color,
+                        "width": 3.0 if is_ego else 2.2,
+                        "dash": "dash",
+                    },
                     name=f"{label} future",
                     legendgroup=style.group,
                     showlegend=False,

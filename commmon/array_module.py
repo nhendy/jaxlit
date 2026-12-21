@@ -1,6 +1,19 @@
+import jax
 import jaxtyping as jt
 import numpy as np
 from etils import enp
+
+Array = jax.Array | np.ndarray
+"""A numpy or jax array, the type of every array argument and result here.
+
+Narrower than `jt.ArrayLike`, which also admits Python and numpy scalars: those
+have no `.shape` to slice or index, so code annotated with it fails type
+checking on the first `x.shape[0]`. Numpy before `device_put`, jax after.
+"""
+
+ArrayOrScalar = Array | np.number | np.bool_
+"""`Array` or a numpy scalar such as `np.float32(1)`: for a per-example scalar
+(an angle, an index) that callers build without wrapping it in an array."""
 
 
 def xnp_for(*arrays: jt.ArrayLike):

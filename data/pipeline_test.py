@@ -6,6 +6,7 @@ spawns worker processes, and an exception raised inside a transform is far
 easier to read in-process.
 """
 
+import dataclasses
 import pathlib
 
 import attrs
@@ -94,7 +95,9 @@ def test_agent_centric_rejects_invalid_ego(scenario: Scenario) -> None:
     valid = np.asarray(scenario.agents.valid).copy()
     ego = int(np.asarray(scenario.ego_index))
     valid[ego, scenario.spec.num_history - 1] = False
-    bad = scenario.replace(agents=scenario.agents.replace(valid=valid))
+    bad = dataclasses.replace(
+        scenario, agents=dataclasses.replace(scenario.agents, valid=valid)
+    )
     with pytest.raises(ValueError, match="ego agent"):
         AgentCentric().map(bad)
 
@@ -346,7 +349,7 @@ def test_unpadded_scenarios_cannot_be_batched(spec: DatasetSpec) -> None:
 
     a = synthetic_scenario(spec, 3, 5)
     b = synthetic_scenario(spec, 8, 5)
-    with pytest.raises(Exception):
+    with pytest.raises(ValueError):
         grain.MapDataset.source([a, b]).batch(2)[0]
 
 

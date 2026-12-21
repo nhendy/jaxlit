@@ -6,6 +6,8 @@ AGENT_SPEC or MAP_SPEC automatically adds its cases, so the suite cannot quietly
 fall behind the schema.
 """
 
+import dataclasses
+
 import jax
 import numpy as np
 import pytest
@@ -67,20 +69,22 @@ def test_each_declared_dim_is_load_bearing(
     original = np.asarray(getattr(sub, field))
     grown = np.concatenate([original, np.take(original, [0], axis=axis)], axis=axis)
     with pytest.raises(ValueError):
-        scenario.replace(**{obj_name: sub.replace(**{field: grown})})
+        dataclasses.replace(
+            scenario, **{obj_name: dataclasses.replace(sub, **{field: grown})}
+        )
 
 
 def test_outer_anchor_ties_inner_to_outer(scenario: Scenario) -> None:
     """agent_mask is only checked against `a` because of the dotted anchor."""
     bad = np.ones((NUM_AGENTS + 2,), dtype=bool)
     with pytest.raises(ValueError, match="agent_mask"):
-        scenario.replace(agent_mask=bad)
+        dataclasses.replace(scenario, agent_mask=bad)
 
 
 def test_polyline_mask_tied_to_map(scenario: Scenario) -> None:
     bad = np.ones((NUM_POLYLINES + 2,), dtype=bool)
     with pytest.raises(ValueError, match="polyline_mask"):
-        scenario.replace(polyline_mask=bad)
+        dataclasses.replace(scenario, polyline_mask=bad)
 
 
 def test_star_n_accepts_unbatched_and_batched(scenario: Scenario) -> None:
@@ -94,7 +98,8 @@ def test_star_n_couples_batch_dims_across_fields(scenario: Scenario) -> None:
     """A named variadic is what makes this an error; `...` would accept it."""
     agents = scenario.agents
     with pytest.raises(ValueError):
-        agents.replace(
+        dataclasses.replace(
+            agents,
             position=np.asarray(agents.position)[None],
             heading=np.asarray(agents.heading),
         )

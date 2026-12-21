@@ -244,7 +244,7 @@ def _run(config: TransformerConfig, *calls: tuple[LocatedToken, LocatedToken]):
     """
     model = config.make()
     params = model.init(jax.random.key(0), *calls[0], train=False)
-    apply = jax.jit(lambda t, c: model.apply(params, t, c, train=False).feature)
+    apply = jax.jit(lambda t, c: model.apply(params, t, c, train=False).feature)  # ty: ignore[missing-union-attribute]
     return [np.asarray(apply(t, c)) for t, c in calls]
 
 

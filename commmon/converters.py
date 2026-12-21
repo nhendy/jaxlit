@@ -1,6 +1,7 @@
 """attrs converters for config fields."""
 
 from collections.abc import Sequence
+from typing import cast
 
 
 def as_tuple[T](value: T | Sequence[T]) -> tuple[T, ...]:
@@ -13,5 +14,5 @@ def as_tuple[T](value: T | Sequence[T]) -> tuple[T, ...]:
       The tuple.
     """
     if isinstance(value, list | tuple):
-        return tuple(value)
-    return (value,)  # pyright: ignore[reportReturnType]
+        return tuple(cast(Sequence[T], value))
+    return (cast(T, value),)

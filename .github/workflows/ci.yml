@@ -1,0 +1,61 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# A new push to a branch cancels the run still going for the old one.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # Tests run on CPU; never let jax go looking for an accelerator.
+  JAX_PLATFORMS: cpu
+
+jobs:
+  lint:
+    name: Ruff
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+      # Ruff needs none of the project's dependencies, only the pinned ruff.
+      - run: uv sync --locked --only-dev
+      - name: ruff check
+        run: uv run --no-sync ruff check --output-format=github .
+      - name: ruff format --check
+        run: uv run --no-sync ruff format --check --diff .
+
+  typecheck:
+    name: ty
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+      # ty resolves imports against the installed packages, so it needs them all.
+      - run: uv sync --locked --extra viz
+      - name: ty check
+        run: uv run --no-sync ty check --output-format=github --error-on-warning
+
+  test:
+    name: pytest
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+      - run: uv sync --locked --extra viz
+      - name: pytest
+        run: uv run --no-sync pytest --durations=15

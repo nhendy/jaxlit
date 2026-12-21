@@ -58,6 +58,17 @@ indent-width = 4
 # `ruff check --fix` both act on it.
 extend-select = ["I"]
 
+[tool.ruff.lint.flake8-bugbear]
+# Frozen attrs classes: safe as shared defaults in dataclass fields (RUF009)
+# and argument defaults (B008), because nothing can mutate them.
+extend-immutable-calls = [
+    "commmon.embedding.Log1p",
+    "commmon.mlp.MLPConfig",
+    "core.distributed.MeshConfig",
+    "core.distributed.Replicated",
+    "core.model.LinenModel",
+]
+
 [tool.ruff.format]
 # Keep a magic trailing comma meaningful: when you leave a trailing comma after
 # the last argument, ruff explodes the list one-per-line and keeps it that way.
@@ -65,26 +76,37 @@ extend-select = ["I"]
 skip-magic-trailing-comma = false
 
 [dependency-groups]
+# Versions are pinned by uv.lock; CI installs with `uv sync --locked`, so a new
+# ruff or ty release cannot turn CI red until the lock is bumped on purpose.
 dev = [
-    "basedpyright>=1.40.2",
+    "ruff>=0.17.8",
+    "ty>=1.5.0",
 ]
 
-[tool.basedpyright]
-include = ["core", "tasks"]
-pythonVersion = "3.12"
-typeCheckingMode = "strict"
-# jax, flax, optax, clu and gymnax ship partial or no annotations; in strict
-# mode every value they return would be flagged as "partially unknown". These
-# report on third-party untypedness, not on our code.
-reportMissingTypeStubs = false
-reportUnknownMemberType = false
-reportUnknownVariableType = false
-reportUnknownArgumentType = false
-reportUnknownLambdaType = false
-reportUnknownParameterType = false
-reportUntypedFunctionDecorator = false
-reportUntypedClassDecorator = false
-reportUntypedBaseClass = false
-reportPrivateUsage = false
-# Tests may use unannotated fixtures (`tmp_path`).
-executionEnvironments = [{ root = "." }]
+[tool.ty.environment]
+python-version = "3.12"
+
+[tool.ty.src]
+# Everything under the repo root, tests included; `.venv` and the gitignored
+# dataset directories are excluded by default.
+exclude = ["datasets", "ingested"]
+
+[tool.ty.analysis]
+allowed-unresolved-imports = [
+    # The WOMD protobuf stubs are kept out of git (see data/sources/womd.py).
+    "data.sources._womd_proto.**",
+    # A compiled extension with no stub file.
+    "array_record.python.array_record_module",
+]
+
+[[tool.ty.overrides]]
+# The generated tensorboard protos define their message classes at runtime, so
+# no checker can see `summary_pb2.Summary` and friends.
+include = ["core/writers.py"]
+rules = { missing-attribute = "ignore" }
+
+[[tool.ty.overrides]]
+# Grain calls `map(element)` positionally, so naming the parameter `scenario`
+# is safe and reads better than matching the base class's name.
+include = ["data/transforms.py"]
+rules = { lost-keyword-for-regular-parameter = "ignore" }

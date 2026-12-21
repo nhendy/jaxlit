@@ -33,24 +33,24 @@ Conventions, fixed once here so callers cannot disagree:
   across composed transforms and break any loss that differences them.
 """
 
+import itertools
 import math
 from typing import Any, cast
 
 import eincheck
 import jax
-import jaxtyping as jt
 import numpy as np
 from numpy import typing as npt
 
 from commmon import batched
-from commmon.array_module import xnp_for
+from commmon.array_module import Array, ArrayOrScalar, xnp_for
 from commmon.batched import NumpyMode
 
 _EPS = 1e-12
 
 
 @batched.check(" -> 2 2")
-def rotation_matrix(angle: jt.ArrayLike) -> jt.ArrayLike:
+def rotation_matrix(angle: ArrayOrScalar) -> Array:
     """Counter-clockwise rotation matrices, for use as `points @ R.T`.
 
     `angle` is an array, not a python float: that is what lets eincheck check it,
@@ -72,7 +72,7 @@ def rotation_matrix(angle: jt.ArrayLike) -> jt.ArrayLike:
 
 
 @batched.check(" -> ")
-def wrap_angle(angle: jt.ArrayLike) -> jt.ArrayLike:
+def wrap_angle(angle: Array) -> Array:
     """Wrap radians to (-pi, pi].
 
     Composed rotations otherwise drift outside the range, and any downstream
@@ -88,7 +88,7 @@ def wrap_angle(angle: jt.ArrayLike) -> jt.ArrayLike:
 
 
 @batched.check("2,  -> 2")
-def rotate(points: jt.ArrayLike, angle: jt.ArrayLike) -> jt.ArrayLike:
+def rotate(points: Array, angle: ArrayOrScalar) -> Array:
     """Rotate points about the origin.
 
     One angle per point, broadcast: `(a, t, 2)` points take a 0-d angle to rotate
@@ -113,9 +113,7 @@ def rotate(points: jt.ArrayLike, angle: jt.ArrayLike) -> jt.ArrayLike:
 
 
 @batched.check("2, 2,  -> 2")
-def transform_se2(
-    points: jt.ArrayLike, translation: jt.ArrayLike, angle: jt.ArrayLike
-) -> jt.ArrayLike:
+def transform_se2(points: Array, translation: Array, angle: ArrayOrScalar) -> Array:
     """Translate by `-translation`, then rotate by `angle`.
 
     The rigid-body change of frame used to put a scenario in some agent's
@@ -135,7 +133,7 @@ def transform_se2(
 
 
 @batched.check("2,  -> 2")
-def rotate_direction(vectors: jt.ArrayLike, angle: jt.ArrayLike) -> jt.ArrayLike:
+def rotate_direction(vectors: Array, angle: ArrayOrScalar) -> Array:
     """Rotate direction vectors (velocities, normals).
 
     Identical to `rotate` but named for the call site: directions must never be
@@ -162,9 +160,7 @@ the edge whose midpoint is the nose.
 
 
 @batched.check("2, , 2 -> 4 2")
-def box_corners(
-    center: jt.ArrayLike, heading: jt.ArrayLike, extent: jt.ArrayLike
-) -> jt.ArrayLike:
+def box_corners(center: Array, heading: ArrayOrScalar, extent: Array) -> Array:
     """Corners of an oriented box, counter-clockwise from the rear-right.
 
     `extent` is `(length, width)` -- length *along* the heading, width across
@@ -195,7 +191,7 @@ def box_corners(
 
 
 @batched.check("n_points 2 -> n_points")
-def arc_length(points: jt.ArrayLike) -> jt.ArrayLike:
+def arc_length(points: Array) -> Array:
     """Cumulative distance along a polyline, starting at 0.
 
     Args:
@@ -211,7 +207,7 @@ def arc_length(points: jt.ArrayLike) -> jt.ArrayLike:
 
 
 @batched.lift("n_points 2, ... -> n_resampled 2", numpy=NumpyMode.LOOP)
-def resample_polyline(points: jt.ArrayLike, num_points: int) -> jt.ArrayLike:
+def resample_polyline(points: Array, num_points: int) -> Array:
     """Resample a polyline to exactly `num_points`, uniform in arc length.
 
     Raw map polylines vary wildly in vertex count while a fixed-shape schema
@@ -254,9 +250,7 @@ def resample_polyline(points: jt.ArrayLike, num_points: int) -> jt.ArrayLike:
 
 
 @eincheck.check_func("n_points 2, , -> n_chunks n_resampled 2")
-def chunk_polyline(
-    points: jt.ArrayLike, num_points: int, max_spacing: float
-) -> jt.ArrayLike:
+def chunk_polyline(points: Array, num_points: int, max_spacing: float) -> Array:
     """Split a polyline into fixed-length chunks, each at most `max_spacing` apart.
 
     `resample_polyline` spends a fixed budget of points on a polyline of *any*
@@ -366,7 +360,7 @@ def union_outline(rings: "list[np.ndarray]", decimals: int = 3) -> "list[np.ndar
         keys = [key(v) for v in ring]
         if keys[0] != keys[-1]:
             keys.append(keys[0])
-        for a, b in zip(keys, keys[1:]):
+        for a, b in itertools.pairwise(keys):
             if a != b:
                 edge = frozenset((a, b))
                 count[edge] = count.get(edge, 0) + 1
@@ -433,7 +427,7 @@ def distance_to[ArrayT: jax.Array | npt.NDArray[Any]](
 
 
 @batched.check("2 -> ")
-def heading_of(vectors: jt.ArrayLike) -> jt.ArrayLike:
+def heading_of(vectors: Array) -> Array:
     """Heading implied by a direction vector, wrapped to (-pi, pi].
 
     Args:

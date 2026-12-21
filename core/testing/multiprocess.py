@@ -148,7 +148,7 @@ class StopOnOneProcess(Callback[toy.ToyState, toy.ToyMetrics, None]):
         Returns:
           None.
         """
-        return None
+        return
 
     def fire(
         self, cb: None, event: StepEvent[toy.ToyState, toy.ToyMetrics]

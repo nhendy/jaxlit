@@ -1,8 +1,8 @@
 """The canonical scenario schema. One shape, three datasets.
 
 Shape checking is eincheck's job, not jaxtyping's: fields are annotated
-`jt.ArrayLike` (bare -- arrays are numpy before `device_put` and `jax.Array`
-after) and every dimension lives in a `check_data` spec. Keeping shapes in one
+`commmon.array_module.Array` (bare -- arrays are numpy before `device_put` and
+`jax.Array` after) and every dimension lives in a `check_data` spec. Keeping shapes in one
 place means the annotation and the spec can never drift apart.
 
 Two conventions run through every spec:
@@ -23,10 +23,10 @@ instead of raising. Registration also means `tree_unflatten` goes through
 """
 
 import eincheck
-import jaxtyping as jt
 import numpy as np
 from flax import struct
 
+from commmon.array_module import Array, ArrayOrScalar
 from data.specs import DatasetSpec
 
 SCENARIO_ID_BYTES = 64
@@ -67,17 +67,17 @@ class AgentTracks:
     `a` is ragged before `PadAndMask` and equal to `budget.max_agents` after.
     """
 
-    position: jt.ArrayLike
+    position: Array
     """(x, y) in the scenario frame, metres."""
-    heading: jt.ArrayLike
+    heading: Array
     """Yaw in radians."""
-    velocity: jt.ArrayLike
+    velocity: Array
     """(vx, vy) in metres/second."""
-    extent: jt.ArrayLike
+    extent: Array
     """(length, width) in metres."""
-    agent_type: jt.ArrayLike
+    agent_type: Array
     """`data.specs.AgentType`."""
-    valid: jt.ArrayLike
+    valid: Array
     """Bool. False where the agent is unobserved at that step *or* is padding.
 
     Not optional: all three datasets have agents entering and leaving mid-window,
@@ -90,11 +90,11 @@ class AgentTracks:
 class VectorMap:
     """Vector map as fixed-length polylines."""
 
-    points: jt.ArrayLike
+    points: Array
     """(x, y) per point, same frame as `AgentTracks.position`."""
-    types: jt.ArrayLike
+    types: Array
     """`data.specs.PolylineType`."""
-    valid: jt.ArrayLike
+    valid: Array
     """Bool. False where the point is padding."""
 
 
@@ -118,13 +118,13 @@ class Scenario:
 
     agents: AgentTracks
     vector_map: VectorMap
-    agent_mask: jt.ArrayLike
+    agent_mask: Array
     """Bool, per agent row. False for padding rows."""
-    polyline_mask: jt.ArrayLike
+    polyline_mask: Array
     """Bool, per polyline row. False for padding rows."""
-    ego_index: jt.ArrayLike
+    ego_index: ArrayOrScalar
     """int32 index into `a`. The SDC / ego vehicle."""
-    scenario_id: jt.ArrayLike
+    scenario_id: Array
     """uint8 ascii, NUL-padded to SCENARIO_ID_BYTES."""
     spec: DatasetSpec = struct.field(pytree_node=False)
     """Static: rides in the treedef, not the leaves.
@@ -146,6 +146,6 @@ def encode_scenario_id(scenario_id: str) -> np.ndarray:
     return out
 
 
-def decode_scenario_id(packed: jt.ArrayLike) -> str:
+def decode_scenario_id(packed: Array) -> str:
     """Inverse of `encode_scenario_id`. Accepts numpy or jax arrays."""
     return bytes(np.asarray(packed, dtype=np.uint8)).rstrip(b"\x00").decode("ascii")

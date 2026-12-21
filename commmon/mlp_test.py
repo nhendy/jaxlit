@@ -51,10 +51,10 @@ def test_mlp_is_elementwise(mlp_config: MLPConfig, train: bool) -> None:
 
     batched = model.apply(variables, x, train=train)
     one_at_a_time = jnp.concatenate(
-        [model.apply(variables, x[i : i + 1], train=train) for i in range(BATCH)]
+        [model.apply(variables, x[i : i + 1], train=train) for i in range(BATCH)]  # ty: ignore[invalid-argument-type]
     )
 
-    np.testing.assert_allclose(batched, one_at_a_time, rtol=1e-6, atol=1e-6)
+    np.testing.assert_allclose(batched, one_at_a_time, rtol=1e-6, atol=1e-6)  # ty: ignore[no-matching-overload]
 
 
 @pytest.mark.parametrize("hidden", [(), (3,), (3, 4)], ids=str)

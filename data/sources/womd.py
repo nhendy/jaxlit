@@ -25,6 +25,7 @@ from collections.abc import Iterator
 import numpy as np
 
 from commmon import geometry
+from commmon.array_module import Array
 from data.schema import AgentTracks, Scenario, VectorMap, encode_scenario_id
 from data.sources._tfrecord import read_records
 from data.sources._womd_proto import scenario_pb2
@@ -62,7 +63,7 @@ def _map_features(scenario, spec: DatasetSpec) -> tuple[np.ndarray, np.ndarray]:
     be a half-kilometre ring. Set it here too, or raise `max_points`, if the
     fidelity turns out to matter more than the budget.
     """
-    points: list[np.ndarray] = []
+    points: list[Array] = []
     types: list[int] = []
 
     def add(vertices, kind: PolylineType) -> None:

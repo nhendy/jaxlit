@@ -33,3 +33,16 @@ Use these names. A file that needs others lists them in its module docstring.
 
 Counts start with `n_`. Sizes of a feature axis end in `_dim`, except `d_model`.
 `tasks/` and `data/` still use single letters; rename them when you touch them.
+
+## Checks
+
+CI (`.github/workflows/ci.yml`) runs these; run them before pushing:
+
+```sh
+uv run ruff check . && uv run ruff format --check .
+uv run ty check --error-on-warning
+JAX_PLATFORMS=cpu uv run pytest
+```
+
+Suppress a ty diagnostic with `# ty: ignore[rule]` on the line, and say why;
+`# pyright: ignore` does nothing.

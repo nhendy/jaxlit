@@ -73,7 +73,7 @@ class Coordinator:
     # Collectives backend on CPU; only for faking multi-host.
     cpu_collectives: CpuCollectives | None = None
 
-    @process_id.validator  # pyright: ignore[reportAttributeAccessIssue, reportUntypedFunctionDecorator]
+    @process_id.validator
     def _in_range(self, attribute: "attrs.Attribute[int]", value: int) -> None:
         """attrs validator: `process_id` must be below `num_processes`.
 
