@@ -12,6 +12,7 @@ from examples.mnist.data import MnistBatch
 from jaxlit.metrics import Metrics
 from jaxlit.model import LinenModel
 from jaxlit.nn.mlp import MLPConfig
+from jaxlit.optim import AdamW, Constant, OptimConfig
 from jaxlit.state import TrainState
 from jaxlit.task import Task
 from jaxlit.types import NoExtra, PRNGKey, Variables
@@ -57,12 +58,38 @@ type MnistState = TrainState[Variables, NoExtra]
 
 @attrs.frozen(kw_only=True)
 class MnistTask(Task[MnistState, MnistBatch, MnistMetrics, MnistMetrics]):
-    """Softmax classification of MNIST digits."""
+    """Softmax classification of MNIST digits; `data.MnistData` feeds it."""
 
-    # The classifier.
-    model: LinenModel[jax.Array, jax.Array]
+    # The classifier's hidden layers.
+    mlp: MLPConfig = MLPConfig(hidden=(512, 256), norm="layer", activation="relu")
     # The optimizer.
-    tx: optax.GradientTransformation
+    optim: OptimConfig = OptimConfig(optimizer=AdamW(lr=Constant(value=1e-3)))
+
+    @property
+    def model(self) -> LinenModel[jax.Array, jax.Array]:
+        """The classifier: an MLP over flattened images.
+
+        Returns:
+          The model.
+        """
+        return LinenModel(module=Classifier(mlp=self.mlp))
+
+    @property
+    def tx(self) -> optax.GradientTransformation:
+        """The optimizer `optim` describes.
+
+        Returns:
+          The optax transform.
+        """
+        return self.optim.make()
+
+    def learning_rate(self) -> optax.Schedule:
+        """The optimizer's schedule, logged as `train/learning_rate`.
+
+        Returns:
+          `optim.schedule()`.
+        """
+        return self.optim.schedule()
 
     def init(self, rng: PRNGKey, example: MnistBatch) -> MnistState:
         """Fresh params and optimizer state.

@@ -1,15 +1,24 @@
 """MNIST task on synthetic data: no download, seconds on CPU."""
 
+import csv
+import pathlib
+from collections.abc import Iterable, Mapping
+
+import attrs
 import numpy as np
 import pytest
 
 from examples.mnist import data
-from examples.mnist.config import MnistConfig
-from jaxlit.callbacks import evaluate
-from jaxlit.config import LoopConfig
+from examples.mnist.data import MnistData
+from examples.mnist.presets import Preset
+from examples.mnist.task import MnistTask
+from jaxlit.callbacks import AtEnd, Every, evaluate
+from jaxlit.config import ExperimentConfig, LoopConfig, Triggers
+from jaxlit.distributed import Shard
 from jaxlit.loop import fit
 from jaxlit.nn.mlp import MLPConfig
 from jaxlit.optim import AdamW, Constant, OptimConfig
+from jaxlit.run import run
 
 
 def synthetic(n: int = 64) -> data.MnistArrays:
@@ -47,9 +56,10 @@ def test_batch_shapes_are_checked() -> None:
 def test_memorizes_a_small_set() -> None:
     """A small MLP memorizes 64 examples, and eval counts each once."""
     arrays = synthetic()
-    task = MnistConfig(
-        mlp=MLPConfig(hidden=(64,), norm="layer", activation="relu")
-    ).make(OptimConfig(optimizer=AdamW(lr=Constant(value=1e-2))).make())
+    task = MnistTask(
+        mlp=MLPConfig(hidden=(64,), norm="layer", activation="relu"),
+        optim=OptimConfig(optimizer=AdamW(lr=Constant(value=1e-2))),
+    )
     train = data.batches(arrays, batch_size=32, seed=0, training=True)
     state = fit(task, config=LoopConfig(num_steps=100, steps_per_call=10), train=train)
 
@@ -58,3 +68,75 @@ def test_memorizes_a_small_set() -> None:
     assert float(result.accuracy.compute()) == 1.0
     # Eval saw every example exactly once.
     assert int(result.accuracy.count) == len(arrays)
+
+
+@attrs.frozen(kw_only=True)
+class SyntheticMnistData:
+    """64 random examples in MNIST's shapes: the same task, other data."""
+
+    def train(self, *, seed: int, shard: Shard) -> Iterable[data.MnistBatch]:
+        """Shuffled batches of the 64 examples.
+
+        Args:
+          seed: seeds the shuffle.
+          shard: which rows this process reads.
+
+        Returns:
+          Endless batches.
+        """
+        return data.batches(
+            synthetic(), batch_size=32, seed=seed, training=True, shard=shard
+        )
+
+    def eval(self, *, shard: Shard) -> Mapping[str, Iterable[data.MnistBatch]]:
+        """The same 64 examples, one pass.
+
+        Args:
+          shard: which rows this process reads.
+
+        Returns:
+          `{"test": batches}`.
+        """
+        return {
+            "test": data.batches(
+                synthetic(), batch_size=32, seed=0, training=False, shard=shard
+            )
+        }
+
+
+def test_run_end_to_end(tmp_path: pathlib.Path) -> None:
+    """`run` trains the task on the config's data and logs its eval set by name.
+
+    Args:
+      tmp_path: the workdir.
+    """
+    cfg = ExperimentConfig(
+        task=MnistTask(
+            mlp=MLPConfig(hidden=(64,), norm="layer", activation="relu"),
+            optim=OptimConfig(optimizer=AdamW(lr=Constant(value=1e-2))),
+        ),
+        data=SyntheticMnistData(),
+        loop=LoopConfig(num_steps=100, steps_per_call=10),
+        triggers=Triggers(log=Every(n=50), eval=Every(n=100), checkpoint=AtEnd()),
+    )
+    state = run(cfg, workdir=tmp_path)
+    assert int(state.step) == 100
+    with (tmp_path / "metrics.csv").open(newline="") as handle:
+        rows = list(csv.DictReader(handle))
+    evals = [r for r in rows if r["eval/test/accuracy"]]
+    assert float(evals[-1]["eval/test/accuracy"]) == 1.0
+    # The task's schedule reaches the logs.
+    assert [
+        float(r["train/learning_rate"]) for r in rows if r["train/learning_rate"]
+    ] == [
+        1e-2,
+        1e-2,
+    ]
+
+
+def test_presets_are_mnist_configs() -> None:
+    """Every preset holds a full config of this task, and they all differ."""
+    assert len(Preset) >= 2
+    for preset in Preset:
+        assert isinstance(preset.value.task, MnistTask)
+        assert isinstance(preset.value.data, MnistData)

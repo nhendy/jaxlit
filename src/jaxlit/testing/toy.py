@@ -5,7 +5,7 @@ so both sides train the *same* task on the *same* global batches.
 """
 
 import itertools
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator, Mapping
 
 import attrs
 import flax.linen as nn
@@ -18,7 +18,14 @@ from flax import struct
 
 from jaxlit.callbacks import evaluate
 from jaxlit.config import LoopConfig
-from jaxlit.distributed import Fsdp, MeshConfig, Partitioner, Replicated, StateSharding
+from jaxlit.distributed import (
+    Fsdp,
+    MeshConfig,
+    Partitioner,
+    Replicated,
+    Shard,
+    StateSharding,
+)
 from jaxlit.loop import fit
 from jaxlit.metrics import Metrics
 from jaxlit.model import LinenModel
@@ -224,6 +231,44 @@ def eval_batches(set_: ToyBatch, size: int) -> tuple[ToyBatch, ...]:
     return tuple(
         jax.tree.map(lambda a, i=i: a[i : i + size], set_) for i in range(0, n, size)
     )
+
+
+@attrs.frozen(kw_only=True)
+class ToyData:
+    """The toy batches as a `jaxlit.data.Data`, for `jaxlit.run.run`."""
+
+    # Rows per eval batch.
+    eval_batch_size: int = attrs.field(default=8, validator=attrs.validators.gt(0))
+
+    def train(self, *, seed: int, shard: Shard) -> Iterable[ToyBatch]:
+        """This process's rows of `global_batches`.
+
+        Args:
+          seed: unused; the toy batches are fixed.
+          shard: which rows this process reads.
+
+        Returns:
+          Endless batches.
+        """
+        del seed
+        return (local_slice(b, shard.index, shard.count) for b in global_batches())
+
+    def eval(self, *, shard: Shard) -> Mapping[str, Iterable[ToyBatch]]:
+        """Two named eval sets of `eval_set`: all of it, and its first two batches.
+
+        Args:
+          shard: which rows this process reads; eval splits by contiguous rows.
+
+        Returns:
+          `val` and `test`.
+        """
+        set_ = eval_set()
+        n = np.shape(set_.x)[0]
+        lo, hi = n * shard.index // shard.count, n * (shard.index + 1) // shard.count
+        batches = eval_batches(
+            jax.tree.map(lambda a: a[lo:hi], set_), self.eval_batch_size
+        )
+        return {"val": batches, "test": batches[:2]}
 
 
 @attrs.frozen(kw_only=True)

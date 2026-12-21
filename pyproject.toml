@@ -98,6 +98,10 @@ extend-immutable-calls = [
     "jaxlit.distributed.MeshConfig",
     "jaxlit.distributed.Replicated",
     "jaxlit.model.LinenModel",
+    "jaxlit.callbacks.AtEnd",
+    "jaxlit.callbacks.Every",
+    "jaxlit.config.Triggers",
+    "jaxlit.optim.OptimConfig",
 ]
 
 [tool.ruff.format]

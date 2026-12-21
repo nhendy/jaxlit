@@ -18,16 +18,15 @@ def test_config_yaml_names_union_choices(tmp_path: pathlib.Path) -> None:
       tmp_path: the run's workdir.
     """
     cfg = ExperimentConfig(
-        task=LoopConfig(num_steps=10),
+        task=OptimConfig(optimizer=AdamW(lr=Constant(value=1e-3))),
+        data=LoopConfig(num_steps=1),
         loop=LoopConfig(num_steps=10),
-        optim=OptimConfig(optimizer=AdamW(lr=Constant(value=1e-3))),
-        workdir=tmp_path,
     )
-    run_writer(cfg).flush()
+    run_writer(cfg, tmp_path).flush()
     loaded = yaml.safe_load((tmp_path / "config.yaml").read_text())
     assert loaded == to_plain(cfg)
-    assert loaded["optim"]["optimizer"]["kind"] == "AdamW"
-    assert loaded["optim"]["optimizer"]["lr"]["value"] == 1e-3
+    assert loaded["task"]["optimizer"]["kind"] == "AdamW"
+    assert loaded["task"]["optimizer"]["lr"]["value"] == 1e-3
     assert loaded["loop"]["inner_loop"] == "SCAN"
 
 
@@ -70,11 +69,10 @@ def test_tensorboard_only_when_installed(
     monkeypatch.setattr(export, "available", lambda module: tensorboard)
     cfg = ExperimentConfig(
         task=LoopConfig(num_steps=10),
+        data=LoopConfig(num_steps=1),
         loop=LoopConfig(num_steps=10),
-        optim=OptimConfig(optimizer=AdamW(lr=Constant(value=1e-3))),
-        workdir=tmp_path,
     )
-    writer = run_writer(cfg)
+    writer = run_writer(cfg, tmp_path)
     writer.write_scalars(1, [("train/loss", 1.0)])
     writer.flush()
     kinds = {type(w) for w in writer.writers}

@@ -542,6 +542,8 @@ class Evaluate[StateT, BatchT, MetricsT, EvalMetricsT: Metrics](
     writer: MetricWriter
     # Must be the one `fit` trains on.
     partitioner: Partitioner = attrs.field(factory=Partitioner.create)
+    # Logs under `eval/<name>/` when set, else `eval/`; tells eval sets apart.
+    name: str | None = None
     # Compiled once, at construction.
     eval_step: EvalStep[StateT, BatchT, EvalMetricsT] = attrs.field(
         init=False,
@@ -583,8 +585,9 @@ class Evaluate[StateT, BatchT, MetricsT, EvalMetricsT: Metrics](
             partitioner=self.partitioner,
             eval_step=self.eval_step,
         )
+        prefix = f"{Split.EVAL.value}/" + ("" if self.name is None else f"{self.name}/")
         self.writer.write_scalars(
-            event.step, metrics_lib.scalars(result, prefix=f"{Split.EVAL.value}/")
+            event.step, metrics_lib.scalars(result, prefix=prefix)
         )
         self.writer.flush()
         return EvalState(last=result), Control.CONTINUE

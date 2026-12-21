@@ -1,13 +1,12 @@
 """Configs shared by every task."""
 
 import enum
-import pathlib
 
 import attrs
 from attrs import validators as v
 
+from jaxlit.callbacks import AtEnd, Every, Trigger
 from jaxlit.distributed import MeshConfig
-from jaxlit.optim import OptimConfig
 
 
 def _divisible_by_steps_per_call(
@@ -66,14 +65,33 @@ class LoopConfig:
 
 
 @attrs.frozen(kw_only=True)
-class ExperimentConfig[TaskConfigT]:
-    """One run: the task's own config plus the parts every task shares."""
+class Triggers:
+    """When `jaxlit.run.run` logs, evaluates and checkpoints; None turns one off."""
 
-    # The task's own config; builds the task.
-    task: TaskConfigT
-    # Loop settings shared by every task.
+    # Train metrics and throughput (`LogMetrics`).
+    log: Trigger | None = Every(n=100)
+    # Every eval set of `Data.eval` (`Evaluate`).
+    eval: Trigger | None = Every(n=1000, and_at_end=True)
+    # The full state, to `<workdir>/ckpt` (`Checkpoint`); a rerun resumes from it.
+    checkpoint: Trigger | None = AtEnd()
+
+
+@attrs.frozen(kw_only=True)
+class ExperimentConfig[TaskT, DataT]:
+    """One run: what to learn (the task), from what (the data), and how to run it.
+
+    Task and data are separate settings classes; this is the only place that
+    joins them. `DataT` is a `jaxlit.data.Data` of the task's batch type.
+
+    The workdir is not part of it: one config runs in many workdirs, and the
+    command line names the directory (`--workdir`).
+    """
+
+    # The task; its fields are its settings, including its optimizer.
+    task: TaskT
+    # Where batches come from: a `jaxlit.data.Data`; includes the batch size.
+    data: DataT
+    # Step budget, steps per compiled call, seed, mesh.
     loop: LoopConfig
-    # Optimizer; built with `optim.make()` and handed to the task.
-    optim: OptimConfig
-    # Logs, checkpoints and exported config go here.
-    workdir: pathlib.Path = attrs.field(converter=pathlib.Path)
+    # When to log, evaluate and checkpoint.
+    triggers: Triggers = Triggers()

@@ -4,6 +4,7 @@ import abc
 
 import attrs
 import jax
+import optax
 
 from jaxlit.types import PRNGKey
 
@@ -12,14 +13,30 @@ from jaxlit.types import PRNGKey
 class Task[StateT, BatchT, MetricsT, EvalMetricsT](abc.ABC):
     """A training problem: how to build state, take a step, and evaluate.
 
-    Subclasses must be `@attrs.frozen(kw_only=True)` and hold whatever they need
-    (model, optimizer, env) as typed fields -- there is deliberately no `model`
-    on the base, so a subclass's fields keep their concrete types.
+    Subclasses must be `@attrs.frozen(kw_only=True)`. The task is its own
+    config: its fields are its settings (layer sizes, an `OptimConfig`), plain
+    data that `config.yaml` records and `--set` changes. Live objects built
+    from them (a linen module, an optax transform) are properties, not fields.
 
-    Every method is pure and jit-safe: no I/O, no python side effects, no
-    branching on array values. The framework jits and scans them; it never
-    calls them eagerly on a hot path.
+    A task knows nothing about where batches come from: that is a
+    `jaxlit.data.Data`, joined to the task by `ExperimentConfig`, so one task
+    trains on any data that yields its batch type.
+
+    Step methods -- `init`, `train_step`, `eval_step`, `step_of` -- are pure
+    and jit-safe: no I/O, no python side effects, no branching on array
+    values. The framework jits and scans them; it never calls them eagerly
+    on a hot path.
     """
+
+    def learning_rate(self) -> optax.Schedule | None:
+        """The learning rate by step, logged as `train/learning_rate`.
+
+        The default is None, logging none.
+
+        Returns:
+          Typically `self.optim.schedule()`, or None.
+        """
+        return None
 
     @abc.abstractmethod
     def init(self, rng: PRNGKey, example: BatchT) -> StateT:

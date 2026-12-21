@@ -47,7 +47,6 @@ from jaxlit.distributed import (
 )
 from jaxlit.export import run_writer
 from jaxlit.loop import fit
-from jaxlit.optim import AdamW, Constant, OptimConfig
 from jaxlit.testing import toy
 
 LOCAL_DEVICES = 2
@@ -210,13 +209,8 @@ def main(
         jax.tree.map(lambda a: a[local_eval_rows(index, count)], toy.eval_set()), 8
     )
     loop = LoopConfig(num_steps=20, steps_per_call=5)
-    cfg = ExperimentConfig(
-        task=toy.ToyConfig(),
-        loop=loop,
-        optim=OptimConfig(optimizer=AdamW(lr=Constant(value=1e-2))),
-        workdir=work,
-    )
-    writer = run_writer(cfg)
+    cfg = ExperimentConfig(task=toy.ToyConfig(), data=toy.ToyData(), loop=loop)
+    writer = run_writer(cfg, work)
     manager = ocp.CheckpointManager(work.absolute() / "ckpt")
     state = fit(
         task,
