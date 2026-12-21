@@ -37,13 +37,15 @@ class Settings:
     optim: OptimConfig = OptimConfig(optimizer=AdamW(lr=Constant(value=1e-3)))
 
 
-def experiment() -> ExperimentConfig[Settings]:
+def experiment() -> ExperimentConfig[Settings, Settings]:
     """A config around `Settings`.
 
     Returns:
       The config.
     """
-    return ExperimentConfig(task=Settings(), loop=LoopConfig(num_steps=10))
+    return ExperimentConfig(
+        task=Settings(), data=Settings(), loop=LoopConfig(num_steps=10)
+    )
 
 
 def test_every_settable_type() -> None:
@@ -100,9 +102,13 @@ def test_works_on_any_task_type() -> None:
     """A field of the generic `task` is typed by the task's own class."""
     cfg = ExperimentConfig(
         task=MLPConfig(hidden=(8,), norm="layer", activation="relu"),
+        data=Settings(),
         loop=LoopConfig(num_steps=10),
     )
-    assert apply(cfg, ["task.hidden=4,4"]).task.hidden == (4, 4)
+    got = apply(cfg, ["task.hidden=4,4", "data.count=3"])
+    assert got.task.hidden == (4, 4)
+    # The data is typed by its own class too, and set independently of the task.
+    assert got.data.count == 3
 
 
 @pytest.mark.parametrize(

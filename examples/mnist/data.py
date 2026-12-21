@@ -7,6 +7,7 @@ imports TensorFlow, which segfaults alongside Grain in one process.
 import enum
 import pathlib
 import urllib.request
+from collections.abc import Iterable, Mapping
 
 import attrs
 import eincheck
@@ -149,3 +150,51 @@ def batches(
         ds = ds.shuffle(seed=seed).repeat()
     ds = ds.batch(batch_size, drop_remainder=training).map(Gather(arrays))
     return ds.to_iter_dataset()
+
+
+@attrs.frozen(kw_only=True)
+class MnistData:
+    """The MNIST splits as a `jaxlit.data.Data`: train shuffled, test in order."""
+
+    # Training examples per batch, per process.
+    batch_size: int = attrs.field(default=128, validator=attrs.validators.gt(0))
+    # Eval examples per batch, per process.
+    eval_batch_size: int = attrs.field(default=1000, validator=attrs.validators.gt(0))
+    # Where `mnist.npz` lives; downloaded there on first use.
+    directory: pathlib.Path = attrs.field(default=DEFAULT_DIR, converter=pathlib.Path)
+
+    def train(self, *, seed: int, shard: Shard) -> Iterable[MnistBatch]:
+        """The training split: shuffled, endless, this process's rows.
+
+        Args:
+          seed: seeds the shuffle.
+          shard: which rows this process reads.
+
+        Returns:
+          The batches.
+        """
+        return batches(
+            load(Split.TRAIN, self.directory),
+            batch_size=self.batch_size,
+            seed=seed,
+            training=True,
+            shard=shard,
+        )
+
+    def eval(self, *, shard: Shard) -> Mapping[str, Iterable[MnistBatch]]:
+        """The test split, one ordered pass, as the `test` eval set.
+
+        Args:
+          shard: which rows this process reads.
+
+        Returns:
+          `{"test": batches}`.
+        """
+        test = batches(
+            load(Split.TEST, self.directory),
+            batch_size=self.eval_batch_size,
+            seed=0,
+            training=False,
+            shard=shard,
+        )
+        return {"test": test}

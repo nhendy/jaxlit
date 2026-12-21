@@ -7,6 +7,7 @@ import enum
 
 import attrs
 
+from examples.mnist.data import MnistData
 from examples.mnist.task import MnistTask
 from jaxlit.callbacks import Every
 from jaxlit.config import ExperimentConfig, LoopConfig, Triggers
@@ -24,6 +25,7 @@ _DEFAULT = ExperimentConfig(
             )
         )
     ),
+    data=MnistData(),
     loop=LoopConfig(num_steps=_STEPS, steps_per_call=10),
     triggers=Triggers(log=Every(n=100), eval=Every(n=1000, and_at_end=True)),
 )
@@ -33,7 +35,7 @@ _DEFAULT = ExperimentConfig(
 class Preset(enum.Enum):
     """MNIST experiments."""
 
-    _value_: ExperimentConfig[MnistTask]
+    _value_: ExperimentConfig[MnistTask, MnistData]
 
     # The reference run: ~98% test accuracy in 3000 steps.
     DEFAULT = _DEFAULT

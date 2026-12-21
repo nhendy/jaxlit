@@ -27,6 +27,7 @@ from jaxlit.callbacks import (
     restore_latest,
 )
 from jaxlit.config import ExperimentConfig
+from jaxlit.data import Data
 from jaxlit.distributed import Partitioner, Replicated, Shard, StateSharding
 from jaxlit.export import run_writer
 from jaxlit.hooks import StepHook
@@ -45,7 +46,7 @@ class RunContext[StateT, BatchT, MetricsT, EvalMetricsT]:
     """What `run` built, for the callbacks a caller adds to it."""
 
     # The experiment being run.
-    config: ExperimentConfig[Task[StateT, BatchT, MetricsT, EvalMetricsT]]
+    config: ExperimentConfig[Task[StateT, BatchT, MetricsT, EvalMetricsT], Data[BatchT]]
     # Logs, checkpoints and `config.yaml` go here.
     workdir: pathlib.Path
     # The device mesh `fit` trains on; give it to any callback that computes.
@@ -63,7 +64,9 @@ type CallbackFactory[StateT, BatchT, MetricsT, EvalMetricsT] = Callable[
 
 
 def run[StateT, BatchT, MetricsT: Metrics, EvalMetricsT: Metrics](
-    config: ExperimentConfig[Task[StateT, BatchT, MetricsT, EvalMetricsT]],
+    config: ExperimentConfig[
+        Task[StateT, BatchT, MetricsT, EvalMetricsT], Data[BatchT]
+    ],
     *,
     workdir: pathlib.Path | str,
     callbacks: CallbackFactory[StateT, BatchT, MetricsT, EvalMetricsT] | None = None,
@@ -71,10 +74,10 @@ def run[StateT, BatchT, MetricsT: Metrics, EvalMetricsT: Metrics](
     sharding: StateSharding[StateT] = Replicated(),
     wandb: Wandb | None = None,
 ) -> StateT:
-    """Train `config.task` in `workdir`, resuming from its latest checkpoint.
+    """Train `config.task` on `config.data` in `workdir`, resuming from its latest checkpoint.
 
-    In order: write `config.yaml` and open the writers; read the task's train
-    and eval data for this process; build the mesh; restore the latest
+    In order: write `config.yaml` and open the writers; read `config.data`'s train
+    and eval batches for this process; build the mesh; restore the latest
     checkpoint or start fresh; add `LogMetrics`, one `Evaluate` per eval set
     and `Checkpoint` as `config.triggers` say, then `callbacks(ctx)`; call
     `fit`.
@@ -83,7 +86,7 @@ def run[StateT, BatchT, MetricsT: Metrics, EvalMetricsT: Metrics](
     `jaxlit.distributed.initialize`. Each reads its own shard of the data.
 
     Args:
-      config: the task and how to run it.
+      config: the task, its data, and how to run them.
       workdir: logs, checkpoints and `config.yaml`; created if missing.
       callbacks: builds extra callbacks from what `run` built (`RunContext`),
         so they can share its writer and mesh. Run after the standard ones.
@@ -99,8 +102,8 @@ def run[StateT, BatchT, MetricsT: Metrics, EvalMetricsT: Metrics](
     loop = config.loop
     writer = run_writer(config, workdir, wandb=wandb)
     shard = Shard.current()
-    batches = iter(task.train_data(seed=loop.seed, shard=shard))
-    evals = task.eval_data(shard=shard)
+    batches = iter(config.data.train(seed=loop.seed, shard=shard))
+    evals = config.data.eval(shard=shard)
 
     partitioner = Partitioner.create(loop.mesh)
     manager = ocp.CheckpointManager(workdir / CHECKPOINT_DIR)

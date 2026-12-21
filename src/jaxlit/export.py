@@ -186,7 +186,7 @@ class CsvWriter:
 
 
 def run_writer(
-    config: ExperimentConfig[Any],
+    config: ExperimentConfig[Any, Any],
     workdir: pathlib.Path,
     *,
     wandb: "tracking.Wandb | None" = None,

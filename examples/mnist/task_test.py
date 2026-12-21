@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 
 from examples.mnist import data
+from examples.mnist.data import MnistData
 from examples.mnist.presets import Preset
 from examples.mnist.task import MnistTask
 from jaxlit.callbacks import AtEnd, Every, evaluate
@@ -70,11 +71,11 @@ def test_memorizes_a_small_set() -> None:
 
 
 @attrs.frozen(kw_only=True)
-class SyntheticMnist(MnistTask):
-    """The real task on synthetic data: only the data methods change."""
+class SyntheticMnistData:
+    """64 random examples in MNIST's shapes: the same task, other data."""
 
-    def train_data(self, *, seed: int, shard: Shard) -> Iterable[data.MnistBatch]:
-        """Shuffled batches of 64 random examples.
+    def train(self, *, seed: int, shard: Shard) -> Iterable[data.MnistBatch]:
+        """Shuffled batches of the 64 examples.
 
         Args:
           seed: seeds the shuffle.
@@ -87,7 +88,7 @@ class SyntheticMnist(MnistTask):
             synthetic(), batch_size=32, seed=seed, training=True, shard=shard
         )
 
-    def eval_data(self, *, shard: Shard) -> Mapping[str, Iterable[data.MnistBatch]]:
+    def eval(self, *, shard: Shard) -> Mapping[str, Iterable[data.MnistBatch]]:
         """The same 64 examples, one pass.
 
         Args:
@@ -104,16 +105,17 @@ class SyntheticMnist(MnistTask):
 
 
 def test_run_end_to_end(tmp_path: pathlib.Path) -> None:
-    """`run` trains the task from its own data and logs its eval set by name.
+    """`run` trains the task on the config's data and logs its eval set by name.
 
     Args:
       tmp_path: the workdir.
     """
     cfg = ExperimentConfig(
-        task=SyntheticMnist(
+        task=MnistTask(
             mlp=MLPConfig(hidden=(64,), norm="layer", activation="relu"),
             optim=OptimConfig(optimizer=AdamW(lr=Constant(value=1e-2))),
         ),
+        data=SyntheticMnistData(),
         loop=LoopConfig(num_steps=100, steps_per_call=10),
         triggers=Triggers(log=Every(n=50), eval=Every(n=100), checkpoint=AtEnd()),
     )
@@ -137,3 +139,4 @@ def test_presets_are_mnist_configs() -> None:
     assert len(Preset) >= 2
     for preset in Preset:
         assert isinstance(preset.value.task, MnistTask)
+        assert isinstance(preset.value.data, MnistData)

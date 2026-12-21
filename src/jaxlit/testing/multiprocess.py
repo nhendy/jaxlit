@@ -209,7 +209,7 @@ def main(
         jax.tree.map(lambda a: a[local_eval_rows(index, count)], toy.eval_set()), 8
     )
     loop = LoopConfig(num_steps=20, steps_per_call=5)
-    cfg = ExperimentConfig(task=toy.ToyConfig(), loop=loop)
+    cfg = ExperimentConfig(task=toy.ToyConfig(), data=toy.ToyData(), loop=loop)
     writer = run_writer(cfg, work)
     manager = ocp.CheckpointManager(work.absolute() / "ckpt")
     state = fit(

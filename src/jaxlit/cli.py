@@ -193,7 +193,7 @@ def preset_named[PresetT: enum.Enum](
     raise app.UsageError(f"--preset={name}: not one of {names}")
 
 
-def config_from_flags(presets: type[enum.Enum]) -> ExperimentConfig[Any]:
+def config_from_flags(presets: type[enum.Enum]) -> ExperimentConfig[Any, Any]:
     """The `--preset` member's config with every `--set` applied.
 
     Args:
@@ -214,7 +214,7 @@ def config_from_flags(presets: type[enum.Enum]) -> ExperimentConfig[Any]:
             "not an ExperimentConfig"
         )
     try:
-        return overrides.apply(cast(ExperimentConfig[Any], config), _SET.value)
+        return overrides.apply(cast(ExperimentConfig[Any, Any], config), _SET.value)
     except ValueError as e:
         raise app.UsageError(str(e)) from e
 

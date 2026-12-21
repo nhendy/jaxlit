@@ -19,6 +19,7 @@ def test_config_yaml_names_union_choices(tmp_path: pathlib.Path) -> None:
     """
     cfg = ExperimentConfig(
         task=OptimConfig(optimizer=AdamW(lr=Constant(value=1e-3))),
+        data=LoopConfig(num_steps=1),
         loop=LoopConfig(num_steps=10),
     )
     run_writer(cfg, tmp_path).flush()
@@ -66,7 +67,11 @@ def test_tensorboard_only_when_installed(
       tensorboard: whether it is installed, as far as `run_writer` can tell.
     """
     monkeypatch.setattr(export, "available", lambda module: tensorboard)
-    cfg = ExperimentConfig(task=LoopConfig(num_steps=10), loop=LoopConfig(num_steps=10))
+    cfg = ExperimentConfig(
+        task=LoopConfig(num_steps=10),
+        data=LoopConfig(num_steps=1),
+        loop=LoopConfig(num_steps=10),
+    )
     writer = run_writer(cfg, tmp_path)
     writer.write_scalars(1, [("train/loss", 1.0)])
     writer.flush()

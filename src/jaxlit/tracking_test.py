@@ -23,7 +23,7 @@ def quiet(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("WANDB_SILENT", "true")
 
 
-def config(workdir: pathlib.Path) -> ExperimentConfig[OptimConfig]:
+def config(workdir: pathlib.Path) -> ExperimentConfig[OptimConfig, LoopConfig]:
     """A minimal experiment config.
 
     Args:
@@ -34,6 +34,7 @@ def config(workdir: pathlib.Path) -> ExperimentConfig[OptimConfig]:
     """
     return ExperimentConfig(
         task=OptimConfig(optimizer=Sgd(lr=Constant(value=0.1))),
+        data=LoopConfig(num_steps=1),
         loop=LoopConfig(num_steps=10),
     )
 

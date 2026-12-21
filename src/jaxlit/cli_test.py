@@ -13,13 +13,17 @@ from jaxlit.config import ExperimentConfig, LoopConfig
 class Preset(enum.Enum):
     """Two presets; values are the configs."""
 
-    _value_: ExperimentConfig[LoopConfig]
+    _value_: ExperimentConfig[LoopConfig, LoopConfig]
 
     SMALL = ExperimentConfig(
-        task=LoopConfig(num_steps=1), loop=LoopConfig(num_steps=10)
+        task=LoopConfig(num_steps=1),
+        data=LoopConfig(num_steps=1),
+        loop=LoopConfig(num_steps=10),
     )
     BIG = ExperimentConfig(
-        task=LoopConfig(num_steps=2), loop=LoopConfig(num_steps=1000)
+        task=LoopConfig(num_steps=2),
+        data=LoopConfig(num_steps=2),
+        loop=LoopConfig(num_steps=1000),
     )
 
 

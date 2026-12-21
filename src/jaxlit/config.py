@@ -70,15 +70,18 @@ class Triggers:
 
     # Train metrics and throughput (`LogMetrics`).
     log: Trigger | None = Every(n=100)
-    # Every eval set of `Task.eval_data` (`Evaluate`).
+    # Every eval set of `Data.eval` (`Evaluate`).
     eval: Trigger | None = Every(n=1000, and_at_end=True)
     # The full state, to `<workdir>/ckpt` (`Checkpoint`); a rerun resumes from it.
     checkpoint: Trigger | None = AtEnd()
 
 
 @attrs.frozen(kw_only=True)
-class ExperimentConfig[TaskT]:
-    """One run: the task, which is its own config, and how to run it.
+class ExperimentConfig[TaskT, DataT]:
+    """One run: what to learn (the task), from what (the data), and how to run it.
+
+    Task and data are separate settings classes; this is the only place that
+    joins them. `DataT` is a `jaxlit.data.Data` of the task's batch type.
 
     The workdir is not part of it: one config runs in many workdirs, and the
     command line names the directory (`--workdir`).
@@ -86,6 +89,8 @@ class ExperimentConfig[TaskT]:
 
     # The task; its fields are its settings, including its optimizer.
     task: TaskT
+    # Where batches come from: a `jaxlit.data.Data`; includes the batch size.
+    data: DataT
     # Step budget, steps per compiled call, seed, mesh.
     loop: LoopConfig
     # When to log, evaluate and checkpoint.

@@ -1,8 +1,5 @@
 """MNIST classification: the smallest complete `Task`."""
 
-import pathlib
-from collections.abc import Iterable, Mapping
-
 import attrs
 import flax.linen as nn
 import jax
@@ -11,9 +8,7 @@ import optax
 from clu import metrics as clu_metrics
 from flax import struct
 
-from examples.mnist import data
 from examples.mnist.data import MnistBatch
-from jaxlit.distributed import Shard
 from jaxlit.metrics import Metrics
 from jaxlit.model import LinenModel
 from jaxlit.nn.mlp import MLPConfig
@@ -63,20 +58,12 @@ type MnistState = TrainState[Variables, NoExtra]
 
 @attrs.frozen(kw_only=True)
 class MnistTask(Task[MnistState, MnistBatch, MnistMetrics, MnistMetrics]):
-    """Softmax classification of MNIST digits."""
+    """Softmax classification of MNIST digits; `data.MnistData` feeds it."""
 
     # The classifier's hidden layers.
     mlp: MLPConfig = MLPConfig(hidden=(512, 256), norm="layer", activation="relu")
     # The optimizer.
     optim: OptimConfig = OptimConfig(optimizer=AdamW(lr=Constant(value=1e-3)))
-    # Training examples per batch, per process.
-    batch_size: int = attrs.field(default=128, validator=attrs.validators.gt(0))
-    # Eval examples per batch, per process.
-    eval_batch_size: int = attrs.field(default=1000, validator=attrs.validators.gt(0))
-    # Where `mnist.npz` lives; downloaded there on first use.
-    data_dir: pathlib.Path = attrs.field(
-        default=data.DEFAULT_DIR, converter=pathlib.Path
-    )
 
     @property
     def model(self) -> LinenModel[jax.Array, jax.Array]:
@@ -103,42 +90,6 @@ class MnistTask(Task[MnistState, MnistBatch, MnistMetrics, MnistMetrics]):
           `optim.schedule()`.
         """
         return self.optim.schedule()
-
-    def train_data(self, *, seed: int, shard: Shard) -> Iterable[MnistBatch]:
-        """The training split: shuffled, endless, this process's rows.
-
-        Args:
-          seed: seeds the shuffle.
-          shard: which rows this process reads.
-
-        Returns:
-          The batches.
-        """
-        return data.batches(
-            data.load(data.Split.TRAIN, self.data_dir),
-            batch_size=self.batch_size,
-            seed=seed,
-            training=True,
-            shard=shard,
-        )
-
-    def eval_data(self, *, shard: Shard) -> Mapping[str, Iterable[MnistBatch]]:
-        """The test split, one ordered pass, as the `test` eval set.
-
-        Args:
-          shard: which rows this process reads.
-
-        Returns:
-          `{"test": batches}`.
-        """
-        test = data.batches(
-            data.load(data.Split.TEST, self.data_dir),
-            batch_size=self.eval_batch_size,
-            seed=0,
-            training=False,
-            shard=shard,
-        )
-        return {"test": test}
 
     def init(self, rng: PRNGKey, example: MnistBatch) -> MnistState:
         """Fresh params and optimizer state.
