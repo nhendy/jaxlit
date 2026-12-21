@@ -61,7 +61,7 @@ run: |
 
   # Each node decodes only its own stride. The worker index is baked into the
   # shard filenames, so all 8 nodes can sync into one prefix without collisions.
-  uv run python -m data.ingest \
+  uv run python -m jaxlit.av.ingest \
     --dataset="$DATASET" \
     --src="$SRC" \
     --out="$STAGE" \

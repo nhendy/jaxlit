@@ -5,6 +5,14 @@
 A PyTorch Lightning-style training framework for JAX: a training loop,
 callbacks, and the models and data pipelines built on them.
 
+## Install
+
+```sh
+uv add "jaxlit @ git+https://github.com/nhendy/jaxlit"
+```
+
+The package lives in `src/jaxlit/`; `examples/mnist` shows a complete task.
+
 ## Checks
 
 CI runs on every pull request and every push to `main`:

@@ -1,14 +1,31 @@
 # jaxlit
 
+## Layout
+
+jaxlit is an installable package in `src/jaxlit/`; tests sit beside the code
+and are left out of the wheel.
+
+| Path | What |
+|---|---|
+| `src/jaxlit/` | the training library: `Task`, `fit`, callbacks, hooks, sharding |
+| `src/jaxlit/shapes/` | shape checks (`batched`, `checks`) and array helpers |
+| `src/jaxlit/nn/` | model building blocks: MLP, embeddings, transformer |
+| `src/jaxlit/av/` | AV datasets (AV2, WOMD, nuScenes): schema, ingest, pipelines |
+| `src/jaxlit/testing/` | toy tasks and multi-device helpers, public for users' tests |
+| `examples/` | tasks built on jaxlit; not in the wheel |
+
+A module that a plain `pip install jaxlit` cannot import breaks users: CI builds
+the wheel and imports every module from it (`scripts/check_wheel.py`).
+
 ## Shape specs
 
 Every function and data class that takes or returns arrays declares its shapes.
 **Before writing or changing a spec, read [docs/shape_checks.md](docs/shape_checks.md)**:
-how eincheck works, what `commmon.batched` adds, and what neither checks.
+how eincheck works, what `jaxlit.shapes.batched` adds, and what neither checks.
 
 The rules that get broken most:
 
-1. **Use `commmon.batched`**, and write the shape of one example. Batch dims are
+1. **Use `jaxlit.shapes.batched`**, and write the shape of one example. Batch dims are
    implied.
 2. **A dim name checks something only if it appears twice.** Find every output dim
    among the inputs.
@@ -32,7 +49,7 @@ Use these names. A file that needs others lists them in its module docstring.
 | `n_points` | points of one polyline |
 
 Counts start with `n_`. Sizes of a feature axis end in `_dim`, except `d_model`.
-`tasks/` and `data/` still use single letters; rename them when you touch them.
+`examples/` and `jaxlit.av` still use single letters; rename them when you touch them.
 
 ## Checks
 

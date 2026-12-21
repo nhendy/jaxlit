@@ -6,7 +6,7 @@
 #
 # Two stages, deliberately separate:
 #
-#   1. `python -m data.ingest` writes shards to a local staging directory. The
+#   1. `python -m jaxlit.av.ingest` writes shards to a local staging directory. The
 #      ArrayRecord writer is a C++ extension that writes local files; it does not
 #      speak object storage, so staging locally is not a workaround, it is the
 #      only way.
@@ -52,7 +52,7 @@ DEST="${REMOTE}:${BUCKET}/index/${DATASET}/motion/${SPLIT}"
 echo "==> converting  ${SRC}"
 echo "    staging to  ${STAGE}"
 mkdir -p "$STAGE"
-uv run python -m data.ingest \
+uv run python -m jaxlit.av.ingest \
     --dataset="$DATASET" \
     --src="$SRC" \
     --out="$STAGE" \

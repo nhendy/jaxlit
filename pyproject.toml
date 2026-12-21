@@ -1,7 +1,7 @@
 [project]
 name = "jaxlit"
 version = "0.1.0"
-description = "Add your description here"
+description = "A typed, Lightning-style training framework for JAX."
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
@@ -12,20 +12,16 @@ dependencies = [
     "etils>=1.14.0",
     "flax>=0.12.9",
     "grain>=0.2.18",
-    "gymnax>=1.0.1",
-    "importlib-resources>=7.1.0",
-    "ipdb>=0.13.13",
     "jax>=0.11.1",
     "jaxtyping>=0.3.4",
     "numpy>=2.5.2",
     "optax>=0.2.6",
     "orbax>=0.1.9",
-    "pandas>=3.0.5",
     "pillow>=12.3.0",
     "plotly>=7.1.0",
     "protobuf>=7.36.1",
     "pyarrow>=25.0.1",
-    "pytest>=9.1.1",
+    "pyyaml>=6.0.2",
     "tabulate>=0.10.0",
     "tensorboard>=2.20.0",
     "wandb>=0.31.0",
@@ -38,14 +34,29 @@ viz = [
     "plotly>=7.1.0",
     "streamlit>=1.64.0",
 ]
+# `jaxlit.testing.fixtures` builds pytest fixtures.
+testing = [
+    "pytest>=9.1.1",
+]
 gpu = [
     "jax[cuda12]==0.11.1 ; sys_platform == 'linux'",
 ]
 
+[build-system]
+requires = ["uv_build>=0.11.0,<0.15"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+# src/jaxlit is the package. Tests sit beside the code and the AV fixtures
+# under av/testdata; neither belongs in the wheel.
+module-name = "jaxlit"
+module-root = "src"
+wheel-exclude = ["**/*_test.py", "**/testdata/**", "**/conftest.py"]
+
 [tool.pytest.ini_options]
-# Test files live next to the code with no __init__.py, so pytest only puts
-# their own directory on sys.path. Add the project root too, so a test can
-# import its subject by package path (`from commmon.mlp import ...`).
+# `uv sync` installs jaxlit itself (editable), so tests import it by package
+# path (`from jaxlit.nn.mlp import ...`). The repo root is added for
+# `examples`, which is not part of the package.
 pythonpath = ["."]
 
 [tool.ruff]
@@ -62,11 +73,11 @@ extend-select = ["I"]
 # Frozen attrs classes: safe as shared defaults in dataclass fields (RUF009)
 # and argument defaults (B008), because nothing can mutate them.
 extend-immutable-calls = [
-    "commmon.embedding.Log1p",
-    "commmon.mlp.MLPConfig",
-    "core.distributed.MeshConfig",
-    "core.distributed.Replicated",
-    "core.model.LinenModel",
+    "jaxlit.nn.embedding.Log1p",
+    "jaxlit.nn.mlp.MLPConfig",
+    "jaxlit.distributed.MeshConfig",
+    "jaxlit.distributed.Replicated",
+    "jaxlit.model.LinenModel",
 ]
 
 [tool.ruff.format]
@@ -79,6 +90,8 @@ skip-magic-trailing-comma = false
 # Versions are pinned by uv.lock; CI installs with `uv sync --locked`, so a new
 # ruff or ty release cannot turn CI red until the lock is bumped on purpose.
 dev = [
+    "ipdb>=0.13.13",
+    "pytest>=9.1.1",
     "pytest-cov>=7.1.0",
     "ruff>=0.17.8",
     "ty>=1.5.0",
@@ -94,8 +107,8 @@ exclude = ["datasets", "ingested"]
 
 [tool.ty.analysis]
 allowed-unresolved-imports = [
-    # The WOMD protobuf stubs are kept out of git (see data/sources/womd.py).
-    "data.sources._womd_proto.**",
+    # The WOMD protobuf stubs are kept out of git (see src/jaxlit/av/sources/womd.py).
+    "jaxlit.av.sources._womd_proto.**",
     # A compiled extension with no stub file.
     "array_record.python.array_record_module",
 ]
@@ -103,17 +116,17 @@ allowed-unresolved-imports = [
 [[tool.ty.overrides]]
 # The generated tensorboard protos define their message classes at runtime, so
 # no checker can see `summary_pb2.Summary` and friends.
-include = ["core/writers.py"]
+include = ["src/jaxlit/writers.py"]
 rules = { missing-attribute = "ignore" }
 
 [[tool.ty.overrides]]
 # Grain calls `map(element)` positionally, so naming the parameter `scenario`
 # is safe and reads better than matching the base class's name.
-include = ["data/transforms.py"]
+include = ["src/jaxlit/av/transforms.py"]
 rules = { lost-keyword-for-regular-parameter = "ignore" }
 
 [tool.coverage.run]
-source = ["commmon", "core", "data", "tasks"]
+source = ["jaxlit", "examples"]
 omit = ["*_test.py"]
 branch = true
 # Several tests run code in a child process (multi-device, multi-process, the

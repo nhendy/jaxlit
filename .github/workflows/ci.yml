@@ -66,3 +66,23 @@ jobs:
         run: uv run --no-sync coverage report --format=markdown >> "$GITHUB_STEP_SUMMARY" || true
       - name: coverage check
         run: uv run --no-sync coverage report
+
+  wheel:
+    name: wheel
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+      - name: uv build
+        run: uv build
+      # A fresh venv with only what the wheel declares: catches a module that
+      # imports an undeclared dependency or a file the wheel does not ship.
+      - name: install the wheel in a clean venv
+        run: |
+          uv venv /tmp/wheel --python 3.12
+          uv pip install --python /tmp/wheel dist/*.whl
+      - name: import every module
+        working-directory: /tmp
+        run: /tmp/wheel/bin/python -I "$GITHUB_WORKSPACE/scripts/check_wheel.py"
