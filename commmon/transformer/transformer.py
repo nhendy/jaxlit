@@ -16,6 +16,8 @@ Architectures are lists of sublayers::
 Grid.COLUMN)` says the last two dims before the features are rows and columns.
 Any number of dims before those are batch.
 
+`example_test.py` builds and trains one of these, start to finish.
+
 An encoder-decoder is two transformers: the encoder's output is the decoder's
 `context`. To add a kind of sublayer, pattern, encoding or embedding, write a
 config implementing that union's Protocol and add it to the union.
