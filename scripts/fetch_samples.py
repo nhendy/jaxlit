@@ -7,7 +7,7 @@ about that rather than pretending to a uniform interface:
     nuscenes   anonymous HTTPS, but only as one 3.9 GB mini tarball
     womd       auth-gated; prints the gcloud steps and stops
 
-Committed fixtures under `data/testdata/` are what CI runs on, so this script is
+Committed fixtures under `src/jaxlit/av/testdata/` are what CI runs on, so this script is
 for filling in real data locally when you want the opt-in `realdata` tests.
 
     uv run python scripts/fetch_samples.py --dataset argoverse --count 3
@@ -37,7 +37,7 @@ just an identity that has accepted the licence:
   3. gcloud auth login
   4. gcloud storage cp \\
        gs://waymo_open_dataset_motion_v_1_2_0/uncompressed/scenario/validation/validation.tfrecord-00000-of-00150 \\
-       data/testdata/womd/
+       src/jaxlit/av/testdata/womd/
 
 Prefer the smaller `validation_interactive` split over `training`.
 
@@ -112,11 +112,11 @@ def main(argv: list[str] | None = None) -> int:
         "--out",
         type=pathlib.Path,
         default=None,
-        help="defaults to data/testdata/<dataset>",
+        help="defaults to src/jaxlit/av/testdata/<dataset>",
     )
     args = parser.parse_args(argv)
 
-    out_dir = args.out or pathlib.Path("data/testdata") / args.dataset
+    out_dir = args.out or pathlib.Path("src/jaxlit/av/testdata") / args.dataset
 
     if args.dataset == "argoverse":
         fetch_av2(out_dir, args.split, args.count)

@@ -16,7 +16,7 @@ wheels/
 .coverage.*
 
 # Raw and ingested datasets -- fetched with scripts/fetch_samples.py, never
-# committed. data/testdata/ is the exception: small fixtures that CI needs.
+# committed. src/jaxlit/av/testdata/ is the exception: small fixtures that CI needs.
 /datasets/
 /ingested/
 *.arrayrecord
