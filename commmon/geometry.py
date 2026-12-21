@@ -1,8 +1,10 @@
 """2D geometry primitives, shape-checked with eincheck, numpy/jax agnostic.
 
 Every function here is general: it takes plain arrays, knows nothing about
-`Scenario` or any dataset, and accepts arbitrary leading dimensions via the
-named variadic `*n`. That is deliberate -- preprocessing code should compose
+`Scenario` or any dataset, and accepts arbitrary leading (batch) dimensions.
+Specs name only the shape of one example; `commmon.batched` implies the rest and
+fixes how batch dims broadcast: each equal or 1, all present or all absent. That
+is deliberate -- preprocessing code should compose
 these rather than re-deriving rotation matrices and arc-length interpolation at
 each call site, where the conventions inevitably drift apart.
 
@@ -15,7 +17,7 @@ both are easy to break by accident:
 * never branch on a *value* -- only on shapes, which are static under trace.
 
 eincheck itself traces fine: its checks are on shapes, which jax knows
-statically, so `@check_func` survives `jit` unchanged.
+statically, so `@batched.check` survives `jit` unchanged.
 
 `chunk_polyline` is the single exception and says so in its own docstring: how
 many chunks a polyline yields depends on its arc length, which is a *value*, so
@@ -32,29 +34,22 @@ Conventions, fixed once here so callers cannot disagree:
 """
 
 import math
+from typing import Any, cast
 
 import eincheck
+import jax
 import jaxtyping as jt
 import numpy as np
-from etils import enp
+from numpy import typing as npt
+
+from commmon import batched
+from commmon.array_module import xnp_for
+from commmon.batched import NumpyMode
 
 _EPS = 1e-12
 
 
-def xnp_for(*arrays: jt.ArrayLike):
-    """The array module backing `arrays` -- `numpy` or `jax.numpy`.
-
-    Falls back to numpy for python scalars, so a caller mixing a traced array
-    with a float literal still dispatches on the array.
-    """
-    for array in arrays:
-        module = enp.lazy.get_xnp(array, strict=False)
-        if module is not np:
-            return module
-    return np
-
-
-@eincheck.check_func("*n -> *n 2 2")
+@batched.check(" -> 2 2")
 def rotation_matrix(angle: jt.ArrayLike) -> jt.ArrayLike:
     """Counter-clockwise rotation matrices, for use as `points @ R.T`.
 
@@ -62,6 +57,12 @@ def rotation_matrix(angle: jt.ArrayLike) -> jt.ArrayLike:
     lets the module dispatch on it, and makes a *batch* of angles -- one per
     agent, say -- as ordinary as a single one. A 0-d angle yields `(2, 2)`;
     shape `(a,)` yields `(a, 2, 2)`.
+
+    Args:
+      angle: `(*n)` angles in radians.
+
+    Returns:
+      `(*n, 2, 2)` rotation matrices.
     """
     xnp = xnp_for(angle)
     cos, sin = xnp.cos(angle), xnp.sin(angle)
@@ -70,31 +71,40 @@ def rotation_matrix(angle: jt.ArrayLike) -> jt.ArrayLike:
     )
 
 
-@eincheck.check_func("*n -> *n")
+@batched.check(" -> ")
 def wrap_angle(angle: jt.ArrayLike) -> jt.ArrayLike:
     """Wrap radians to (-pi, pi].
 
     Composed rotations otherwise drift outside the range, and any downstream
     angular difference silently picks the long way round.
+
+    Args:
+      angle: `(*n)` angles in radians.
+
+    Returns:
+      `(*n)` angles in (-pi, pi].
     """
     return (angle + np.pi) % (2.0 * np.pi) - np.pi
 
 
-@eincheck.check_func("*n 2, *m -> *n 2")
+@batched.check("2,  -> 2")
 def rotate(points: jt.ArrayLike, angle: jt.ArrayLike) -> jt.ArrayLike:
     """Rotate points about the origin.
 
-    `angle` carries its own shape (`*m`), independent of the points' (`*n`).
-    The rule is that it broadcasts against `points[..., 0]` -- the point shape
-    *minus* the coordinate axis. So `(a, t, 2)` points take a 0-d angle to rotate
-    everything alike, or `(a, 1)` to give each agent its own.
-
-    A misaligned angle -- `(a, 1)` against `(a, 2)` points -- still broadcasts,
-    to `(a, a, 2)`, which is never what was meant. The output spec catches it.
+    One angle per point, broadcast: `(a, t, 2)` points take a 0-d angle to rotate
+    everything alike, or `(a, 1)` to give each agent its own. A bare `(a,)` is
+    rejected rather than lined up with `t`.
 
     Implemented component-wise rather than as `points @ rotation_matrix(angle).T`
     precisely so that broadcasting works: a batched matrix would need the point
     and angle axes aligned by hand.
+
+    Args:
+      points: `(*n, 2)` points.
+      angle: `(*n)` angles in radians; dims may be 1, or all absent.
+
+    Returns:
+      `(*n, 2)` rotated points.
     """
     xnp = xnp_for(points, angle)
     cos, sin = xnp.cos(angle), xnp.sin(angle)
@@ -102,7 +112,7 @@ def rotate(points: jt.ArrayLike, angle: jt.ArrayLike) -> jt.ArrayLike:
     return xnp.stack([x * cos - y * sin, x * sin + y * cos], axis=-1)
 
 
-@eincheck.check_func("*n 2, 2, *m -> *n 2")
+@batched.check("2, 2,  -> 2")
 def transform_se2(
     points: jt.ArrayLike, translation: jt.ArrayLike, angle: jt.ArrayLike
 ) -> jt.ArrayLike:
@@ -111,17 +121,33 @@ def transform_se2(
     The rigid-body change of frame used to put a scenario in some agent's
     reference frame. Translate-then-rotate, not the reverse: the result is the
     old frame expressed in the new one.
+
+    Args:
+      points: `(*n, 2)` points in the old frame.
+      translation: `(*n, 2)` origin of the new frame, in the old frame; batch
+        dims may be 1, or all absent.
+      angle: `(*n)` rotation into the new frame; likewise.
+
+    Returns:
+      `(*n, 2)` points in the new frame.
     """
     return rotate(points - translation, angle)
 
 
-@eincheck.check_func("*n 2, *m -> *n 2")
+@batched.check("2,  -> 2")
 def rotate_direction(vectors: jt.ArrayLike, angle: jt.ArrayLike) -> jt.ArrayLike:
     """Rotate direction vectors (velocities, normals).
 
     Identical to `rotate` but named for the call site: directions must never be
     translated, and mixing the two up is a bug that produces plausible-looking
     output.
+
+    Args:
+      vectors: `(*n, 2)` direction vectors.
+      angle: `(*n)` angles in radians; dims may be 1, or all absent.
+
+    Returns:
+      `(*n, 2)` rotated vectors.
     """
     return rotate(vectors, angle)
 
@@ -135,7 +161,7 @@ the edge whose midpoint is the nose.
 """
 
 
-@eincheck.check_func("*n 2, *m, *k 2 -> *n 4 2")
+@batched.check("2, , 2 -> 4 2")
 def box_corners(
     center: jt.ArrayLike, heading: jt.ArrayLike, extent: jt.ArrayLike
 ) -> jt.ArrayLike:
@@ -146,37 +172,45 @@ def box_corners(
     wrong everywhere else, so the order is fixed here rather than at each call
     site.
 
-    `heading` and `extent` carry their own shapes (`*m`, `*k`), independent of
-    the centres' (`*n`), and both broadcast against `center[..., 0]` -- the
-    centre shape *minus* the coordinate axis. The centres alone decide the
-    output shape, which is what lets one per-agent extent serve a whole
+    Batch dims broadcast, which is what lets one per-agent extent serve a whole
     trajectory: `(a, t, 2)` centres take `(a, t)` headings and an `(a, 1, 2)`
     extent, or a bare `(2,)` extent shared by every box.
 
-    Both are broadcast up to that shape *before* rotating rather than being left
-    to `rotate`'s own broadcasting, which would reject an angle that widens the
-    point shape instead of fitting into it. Shapes are static under `jit`, so
-    this traces.
+    Args:
+      center: `(*n, 2)` box centres.
+      heading: `(*n)` headings in radians.
+      extent: `(*n, 2)` `(length, width)`.
+
+    Returns:
+      `(*n, 4, 2)` corners, counter-clockwise from the rear-right.
     """
     xnp = xnp_for(center, heading, extent)
-    pose_shape = center.shape[:-1]
+    batch = np.broadcast_shapes(center.shape[:-1], heading.shape, extent.shape[:-1])
     corners = xnp.broadcast_to(
         xnp.asarray(_BOX_CORNER_SIGNS) * (xnp.expand_dims(extent, -2) / 2.0),
-        (*pose_shape, 4, 2),
+        (*batch, 4, 2),
     )
-    angle = xnp.broadcast_to(xnp.expand_dims(heading, -1), (*pose_shape, 1))
+    angle = xnp.broadcast_to(xnp.expand_dims(heading, -1), (*batch, 1))
     return rotate(corners, angle) + xnp.expand_dims(center, -2)
 
 
-@eincheck.check_func("p 2 -> p")
+@batched.check("n_points 2 -> n_points")
 def arc_length(points: jt.ArrayLike) -> jt.ArrayLike:
-    """Cumulative distance along a polyline, starting at 0."""
+    """Cumulative distance along a polyline, starting at 0.
+
+    Args:
+      points: `(*batch, n_points, 2)` polyline vertices.
+
+    Returns:
+      `(*batch, n_points)` distance from the first vertex to each vertex along the line.
+    """
     xnp = xnp_for(points)
-    segment = xnp.linalg.norm(xnp.diff(points, axis=0), axis=-1)
-    return xnp.concatenate([xnp.zeros((1,), dtype=segment.dtype), xnp.cumsum(segment)])
+    segment = xnp.linalg.norm(xnp.diff(points, axis=-2), axis=-1)
+    start = xnp.zeros((*points.shape[:-2], 1), dtype=segment.dtype)
+    return xnp.concatenate([start, xnp.cumsum(segment, axis=-1)], axis=-1)
 
 
-@eincheck.check_func("p 2, -> q 2")
+@batched.lift("n_points 2, ... -> n_resampled 2", numpy=NumpyMode.LOOP)
 def resample_polyline(points: jt.ArrayLike, num_points: int) -> jt.ArrayLike:
     """Resample a polyline to exactly `num_points`, uniform in arc length.
 
@@ -190,6 +224,19 @@ def resample_polyline(points: jt.ArrayLike, num_points: int) -> jt.ArrayLike:
     total rather than branching on it, because a value branch would not trace;
     interpolating against a clamped total returns the first vertex repeated,
     which is the same answer.
+
+    Written for one polyline (`interp` takes only one) and lifted over a batch:
+    `vmap` for jax, a python loop for numpy.
+
+    Args:
+      points: `(*batch, n_points, 2)` polyline vertices, `n_points >= 1`.
+      num_points: output vertex count, the same for every polyline.
+
+    Returns:
+      `(*batch, num_points, 2)` vertices, first and last at the input's ends.
+
+    Raises:
+      ValueError: if `num_points < 1`.
     """
     if num_points < 1:
         raise ValueError(f"num_points must be >= 1, got {num_points}")
@@ -206,7 +253,7 @@ def resample_polyline(points: jt.ArrayLike, num_points: int) -> jt.ArrayLike:
     )
 
 
-@eincheck.check_func("p 2, , -> k q 2")
+@eincheck.check_func("n_points 2, , -> n_chunks n_resampled 2")
 def chunk_polyline(
     points: jt.ArrayLike, num_points: int, max_spacing: float
 ) -> jt.ArrayLike:
@@ -231,7 +278,20 @@ def chunk_polyline(
 
     **Ingest only, unlike everything else here: this does not trace.** The chunk
     count comes from the arc length, a value rather than a shape, so the output
-    shape is not static and `jax.jit` cannot stage it.
+    shape is not static and `jax.jit` cannot stage it. For the same reason it
+    takes one polyline, not a batch: each would yield its own number of chunks.
+
+    Args:
+      points: `(n_points, 2)` polyline vertices.
+      num_points: vertices per chunk, at least 2.
+      max_spacing: largest allowed gap between consecutive vertices, > 0.
+
+    Returns:
+      `(n_chunks, num_points, 2)` chunks, `n_chunks >= 1`, consecutive chunks
+      sharing an endpoint.
+
+    Raises:
+      ValueError: if `num_points < 2` or `max_spacing <= 0`.
     """
     if num_points < 2:
         raise ValueError(f"num_points must be >= 2 to chunk, got {num_points}")
@@ -274,11 +334,27 @@ def union_outline(rings: "list[np.ndarray]", decimals: int = 3) -> "list[np.ndar
     `rings` are `(k, 2)` vertex arrays, open or closed (last == first). Each
     returned polyline is `(m, 2)`, and closed outlines come back closed.
     **Ingest only**, like `chunk_polyline`: data-dependent shapes do not trace.
+
+    Args:
+      rings: polygons, each a `(k, 2)` vertex array, open or closed.
+      decimals: vertices equal after rounding to this many places match.
+
+    Returns:
+      The outline as `(m, 2)` float64 polylines: open chains first, then
+      closed loops (which repeat their first vertex at the end).
     """
     coords: dict[tuple[float, float], np.ndarray] = {}
     count: dict[frozenset[tuple[float, float]], int] = {}
 
     def key(point: np.ndarray) -> tuple[float, float]:
+        """The rounded key of a vertex, remembering its first unrounded coordinates.
+
+        Args:
+          point: `(2,)` vertex.
+
+        Returns:
+          `(x, y)` rounded to `decimals` places.
+        """
         k = (round(float(point[0]), decimals), round(float(point[1]), decimals))
         coords.setdefault(k, np.asarray(point, dtype=np.float64))
         return k
@@ -305,6 +381,14 @@ def union_outline(rings: "list[np.ndarray]", decimals: int = 3) -> "list[np.ndar
     unused = {frozenset((a, b)) for a, nbrs in neighbours.items() for b in nbrs}
 
     def walk(start: tuple[float, float]) -> list[tuple[float, float]]:
+        """Follow unused boundary edges from `start` until none is left, using them up.
+
+        Args:
+          start: the vertex key to start from.
+
+        Returns:
+          The vertex keys along the path, `start` first.
+        """
         path = [start]
         while True:
             nxt = next(
@@ -330,15 +414,91 @@ def union_outline(rings: "list[np.ndarray]", decimals: int = 3) -> "list[np.ndar
     return [np.stack([coords[k] for k in path]) for path in paths if len(path) > 1]
 
 
-@eincheck.check_func("a 2, 2 -> a")
-def distance_to(points: jt.ArrayLike, reference: jt.ArrayLike) -> jt.ArrayLike:
-    """Euclidean distance from each point to a single reference point."""
+@batched.check("2, 2 -> ")
+def distance_to[ArrayT: jax.Array | npt.NDArray[Any]](
+    points: ArrayT, reference: ArrayT
+) -> ArrayT:
+    """Euclidean distance between points. Its gradient is NaN where they coincide.
+
+    Args:
+      points: `(*n, 2)` points.
+      reference: `(2,)` one point for all of them, or `(*n, 2)` with size-1 dims
+        to share: `(q, 1, 2)` points and `(1, m, 2)` references give all pairs.
+
+    Returns:
+      `(*n)` distances.
+    """
     xnp = xnp_for(points, reference)
-    return xnp.linalg.norm(points - reference, axis=-1)
+    return cast(ArrayT, xnp.linalg.norm(points - reference, axis=-1))
 
 
-@eincheck.check_func("*n 2 -> *n")
+@batched.check("2 -> ")
 def heading_of(vectors: jt.ArrayLike) -> jt.ArrayLike:
-    """Heading implied by a direction vector, wrapped to (-pi, pi]."""
+    """Heading implied by a direction vector, wrapped to (-pi, pi].
+
+    Args:
+      vectors: `(*n, 2)` direction vectors.
+
+    Returns:
+      `(*n)` headings in radians, counter-clockwise from +x.
+    """
     xnp = xnp_for(vectors)
     return wrap_angle(xnp.arctan2(vectors[..., 1], vectors[..., 0]))
+
+
+@batched.check(" -> 2")
+def unit_vector[ArrayT: jax.Array | npt.NDArray[Any]](heading: ArrayT) -> ArrayT:
+    """The direction a heading points in: `(cos, sin)`. Undoes `heading_of`.
+
+    Args:
+      heading: `(*n)` radians, any branch.
+
+    Returns:
+      `(*n, 2)` unit vectors.
+    """
+    xnp = xnp_for(heading)
+    return cast(ArrayT, xnp.stack([xnp.cos(heading), xnp.sin(heading)], axis=-1))
+
+
+@batched.check("2, , 2,  -> 5")
+def relative_pose[ArrayT: jax.Array | npt.NDArray[Any]](
+    position: ArrayT,
+    heading: ArrayT,
+    other: ArrayT,
+    other_heading: ArrayT,
+    *,
+    min_distance: float = 1e-4,
+) -> ArrayT:
+    """One pose as seen from another. Moving or rotating both changes nothing.
+
+    Batch dims broadcast, so `(q, 1)` observers and `(1, m)` others give all pairs.
+
+    Args:
+      position: `(*n, 2)` where the observer is.
+      heading: `(*n)` which way it faces, radians.
+      other: `(*n, 2)` where the other is.
+      other_heading: `(*n)` which way the other faces.
+      min_distance: closer than this counts as the same point, with distance and
+        bearing 0: the bearing would be rounding noise.
+
+    Returns:
+      `(*n, 5)`: distance, cos and sin of the bearing, cos and sin of the
+      relative heading. Gradients are finite everywhere.
+    """
+    xnp = xnp_for(position, heading, other, other_heading)
+    offset = cast(ArrayT, rotate(other - position, -heading))
+    squared = (offset**2).sum(axis=-1)
+    apart = squared > min_distance**2
+    # sqrt has no gradient at 0, so keep 0 out of it even where it is discarded.
+    distance = xnp.sqrt(xnp.where(apart, squared, 1.0))[..., None]
+    apart = apart[..., None]
+    ahead = xnp.asarray([1.0, 0.0], dtype=offset.dtype)
+    seen = xnp.concatenate(
+        [
+            xnp.where(apart, distance, 0.0),
+            xnp.where(apart, offset / distance, ahead),
+            unit_vector(other_heading - heading),
+        ],
+        axis=-1,
+    )
+    return cast(ArrayT, seen)

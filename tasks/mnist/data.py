@@ -25,26 +25,48 @@ DEFAULT_DIR = pathlib.Path(__file__).resolve().parents[2] / "datasets" / "mnist"
 @eincheck.check_data(image="*n b 28 28 1", label="*n b")
 @struct.dataclass
 class MnistBatch:
+    """A batch of images and their labels."""
+
     # Float32 in [0, 1].
     image: HostOrDeviceArray
+    # Int32 digit, 0-9.
     label: HostOrDeviceArray
 
 
 class Split(enum.Enum):
+    """Which MNIST split to load."""
+
     TRAIN = enum.auto()
     TEST = enum.auto()
 
 
 @attrs.frozen(kw_only=True)
 class MnistArrays:
+    """A whole split in memory."""
+
+    # `(n, 28, 28, 1)` float32 in [0, 1].
     images: np.ndarray = attrs.field(eq=False)
+    # `(n,)` int32 digits.
     labels: np.ndarray = attrs.field(eq=False)
 
     def __len__(self) -> int:
+        """The number of examples.
+
+        Returns:
+          The label count.
+        """
         return len(self.labels)
 
 
 def download(directory: pathlib.Path = DEFAULT_DIR) -> pathlib.Path:
+    """Fetch `mnist.npz` into `directory`, unless it is already there.
+
+    Args:
+      directory: created if missing.
+
+    Returns:
+      The file's path.
+    """
     path = directory / "mnist.npz"
     if not path.exists():
         directory.mkdir(parents=True, exist_ok=True)
@@ -53,6 +75,17 @@ def download(directory: pathlib.Path = DEFAULT_DIR) -> pathlib.Path:
 
 
 def load(split: Split, directory: pathlib.Path = DEFAULT_DIR) -> MnistArrays:
+    """One split, scaled to [0, 1] with a channel axis.
+
+    Downloads the file first if needed.
+
+    Args:
+      split: train (60k) or test (10k).
+      directory: where `mnist.npz` lives.
+
+    Returns:
+      `(n, 28, 28, 1)` float32 images and `(n,)` int32 labels.
+    """
     with np.load(download(directory)) as npz:
         match split:
             case Split.TRAIN:
@@ -69,9 +102,18 @@ def load(split: Split, directory: pathlib.Path = DEFAULT_DIR) -> MnistArrays:
 class Gather:
     """Grain map: a batch of indices -> a `MnistBatch`."""
 
+    # The split to gather from.
     arrays: MnistArrays
 
     def __call__(self, indices: np.ndarray) -> MnistBatch:
+        """Gather the indexed examples.
+
+        Args:
+          indices: `(b,)` example indices.
+
+        Returns:
+          Those examples as a batch.
+        """
         return MnistBatch(
             image=self.arrays.images[indices], label=self.arrays.labels[indices]
         )
@@ -90,6 +132,16 @@ def batches(
     The result is re-iterable, which `core.callbacks.Evaluate` relies on.
     `batch_size` is per process; each reads its own `shard` (by default, one
     slice per process).
+
+    Args:
+      arrays: the split's images and labels.
+      batch_size: examples per batch, per process.
+      seed: seeds the training shuffle.
+      training: shuffle, repeat and drop the short batch; else one ordered pass.
+      shard: which rows this process reads.
+
+    Returns:
+      A dataset of `MnistBatch`es.
     """
     shard = Shard.current() if shard is None else shard
     ds = grain.MapDataset.range(len(arrays))[shard.index :: shard.count]
