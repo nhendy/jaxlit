@@ -12,6 +12,8 @@ wheels/
 # Tool caches
 .ruff_cache/
 .pytest_cache/
+.coverage
+.coverage.*
 
 # Raw and ingested datasets -- fetched with scripts/fetch_samples.py, never
 # committed. data/testdata/ is the exception: small fixtures that CI needs.
