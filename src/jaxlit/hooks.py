@@ -78,7 +78,12 @@ def with_hooks[StateT, BatchT, MetricsT](
 
 @attrs.frozen(kw_only=True)
 class EmaHook[StateT, MetricsT, ParamsT](StepHook[StateT, MetricsT]):
-    """Exponential moving average of params: `ema <- decay * ema + (1 - decay) * p`."""
+    """Exponential moving average of params: `ema <- decay * ema + (1 - decay) * p`.
+
+    Only for an average the task does not read: a hook is optional, and a task
+    that evaluates or samples from its average must update it in its own train
+    step, or a run without the hook would evaluate the initial weights.
+    """
 
     # Weight of the old average per step.
     decay: float = attrs.field(validator=[v.ge(0.0), v.lt(1.0)])

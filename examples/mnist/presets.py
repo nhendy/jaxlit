@@ -1,6 +1,6 @@
 """Named MNIST experiments: pick one with `--preset`.
 
-Each member's value is its whole config. `--set` changes any field of it.
+Each member's value is its whole config; a different run is another member.
 """
 
 import enum

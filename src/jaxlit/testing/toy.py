@@ -5,6 +5,7 @@ so both sides train the *same* task on the *same* global batches.
 """
 
 import itertools
+import tempfile
 from collections.abc import Iterable, Iterator, Mapping
 
 import attrs
@@ -16,8 +17,8 @@ import optax
 from clu import metrics as clu_metrics
 from flax import struct
 
-from jaxlit.callbacks import evaluate
-from jaxlit.config import LoopConfig
+from jaxlit.callbacks import AtEnd, evaluate
+from jaxlit.config import ExperimentConfig, LoopConfig, Triggers
 from jaxlit.distributed import (
     Fsdp,
     MeshConfig,
@@ -29,6 +30,8 @@ from jaxlit.distributed import (
 from jaxlit.loop import fit
 from jaxlit.metrics import Metrics
 from jaxlit.model import LinenModel
+from jaxlit.parallelism import ParallelismConfig
+from jaxlit.run import run as run_experiment
 from jaxlit.state import TrainState
 from jaxlit.task import Task
 from jaxlit.types import HostOrDeviceArray, NoExtra, PRNGKey, Variables
@@ -303,7 +306,7 @@ def run(
     task = ToyTask()
     state = fit(
         task,
-        config=LoopConfig(num_steps=num_steps, steps_per_call=5, mesh=mesh),
+        config=LoopConfig(num_steps=num_steps, steps_per_call=5),
         train=global_batches(),
         partitioner=partitioner,
         sharding=sharding,
@@ -313,8 +316,20 @@ def run(
         leaves=flat_params(state),
         eval_loss=float(result.loss.compute()),
         eval_count=int(result.loss.count),
-        specs=tuple(str(x.sharding.spec) for x in jax.tree.leaves(state.params)),
+        specs=specs(state),
     )
+
+
+def specs(state: ToyState) -> tuple[str, ...]:
+    """Each parameter's partition spec, as text.
+
+    Args:
+      state: a state on the mesh.
+
+    Returns:
+      One spec per parameter leaf.
+    """
+    return tuple(str(x.sharding.spec) for x in jax.tree.leaves(state.params))
 
 
 def _pack(result: ToyResult) -> tuple[np.ndarray, ...]:
@@ -369,3 +384,48 @@ def fsdp() -> tuple[np.ndarray, ...]:
       The packed result.
     """
     return _pack(run(MeshConfig(data=2, fsdp=4), Fsdp(min_size=1024)))
+
+
+def resume_config(
+    num_steps: int, parallelism: ParallelismConfig
+) -> ExperimentConfig[ToyTask, ToyData]:
+    """The toy experiment, checkpointing at the end and logging nothing.
+
+    Args:
+      num_steps: train steps; a run past a checkpoint resumes from it.
+      parallelism: the mesh and the state's sharding.
+
+    Returns:
+      The config.
+    """
+    return ExperimentConfig(
+        task=ToyTask(),
+        data=ToyData(),
+        loop=LoopConfig(num_steps=num_steps, steps_per_call=5),
+        triggers=Triggers(log=None, eval=None, checkpoint=AtEnd()),
+        parallelism=parallelism,
+    )
+
+
+def reshard() -> tuple[np.ndarray, ...]:
+    """10 steps under 2x4 data x FSDP, then resumed to 20 under data parallelism.
+
+    Needs 8 devices.
+
+    Returns:
+      `(final step, specs after the FSDP run, specs after the resumed run,
+      *final param leaves)`.
+    """
+    fsdp = ParallelismConfig(
+        mesh=MeshConfig(data=2, fsdp=4), sharding=Fsdp(min_size=1024)
+    )
+    with tempfile.TemporaryDirectory() as workdir:
+        first = run_experiment(resume_config(10, fsdp), workdir=workdir)
+        before = specs(first)
+        second = run_experiment(resume_config(20, ParallelismConfig()), workdir=workdir)
+    return (
+        np.asarray(int(second.step)),
+        np.asarray(before),
+        np.asarray(specs(second)),
+        *flat_params(second),
+    )

@@ -35,7 +35,7 @@ the metrics and the optimizer. It never sees where batches come from.
 ```python
 @attrs.frozen(kw_only=True)
 class MyTask(jl.SupervisedTask[Batch, jax.Array, jax.Array, Metrics]):
-    # Settings: plain fields; change them from the command line with --set
+    # Settings: plain fields, recorded in config.yaml
     hidden: tuple[int, ...] = (256, 256)
     optim: jl.OptimConfig = jl.OptimConfig(
         optimizer=jl.AdamW(lr=jl.Constant(value=1e-3))
@@ -96,13 +96,18 @@ class Preset(enum.Enum):
     )
 ```
 
-`__main__.py` is one line, `jl.cli.main(Preset)`. Override any field without
-editing code:
+`__main__.py` is one line, `jl.cli.main(Preset)`. The command line picks a
+preset and nothing else: to try wider layers, add a preset.
+
+```python
+    WIDE = attrs.evolve(DEFAULT, task=MyTask(hidden=(512, 512)))
+```
 
 ```sh
-uv run python -m my_project --preset=default --workdir=runs/wide \
-    --set=task.hidden=512,512 --set=data.batch_size=256 --set=loop.num_steps=20000
+uv run python -m my_project --preset=wide --workdir=runs/wide
 ```
+
+Every run is then one that code names, and its preset says exactly what ran.
 
 ## Recipes
 
@@ -112,8 +117,11 @@ uv run python -m my_project --preset=default --workdir=runs/wide \
 | Log to Weights & Biases | `uv sync --extra wandb`, then add `--wandb_project=my-project` |
 | Resume a run | Run the same command with the same `--workdir` |
 | Use several hosts | Add `--cluster_auto` on SLURM, GKE or Cloud TPU |
+| Shard weights (FSDP, tensor parallel) | `parallelism=jl.parallelism.tensor_parallel(model=4)` in a preset |
+| Shard an unusual state (RL envs) | `parallelism=jl.ParallelismConfig(sharding=jl.Custom(specs=...))` |
+| Guard or check every step | A `jl.StepHook` in a preset's `hooks=` |
 | Run something every N steps | Write a `jl.Callback`; pass `callbacks=` to `jl.cli.main` or `jl.run` |
-| Take full control of the step (RL, EMA, GANs) | Subclass `jl.Task` instead of `jl.SupervisedTask` |
+| Take full control of the step (RL, an EMA of the weights, GANs) | Subclass `jl.Task` instead of `jl.SupervisedTask` |
 | Check array shapes | Decorate batches with `@jl.common.shapes.data(...)`; run with `--shape_checks` |
 | Test my task | `jl.testing.assert_overfits(MyTask(), batch, steps=100, metric="loss", at_most=0.05)` |
 | Train on real data | Write another data class; point a preset's `data=` at it |
@@ -138,19 +146,24 @@ project.
 - **Task**: a frozen class. Its fields are the settings, and its step methods
   are pure and get jitted.
 - **Data**: a frozen class with `train` and `eval`, run once on the host.
-- **`ExperimentConfig`**: task + data + loop + triggers. It's the only place the
-  task and the data meet; the type checker rejects data whose batches don't
-  match the task's.
+- **`ExperimentConfig`**: task + data + loop + triggers + parallelism + hooks,
+  each answering one question. It's the only place the task and the data meet;
+  the type checker rejects data whose batches don't match the task's. A
+  setting goes with the part whose results depend on it: parallelism changes
+  only speed and memory, so it is the experiment's, not the task's; an average of
+  the weights the task evaluates is the task's own step, not a hook.
 - **`jl.run`**: builds writers, the device mesh and checkpoints, restores or
-  initializes the state, adds the callbacks `ExperimentConfig.triggers` ask
+  initializes the state (a checkpoint resumes under any parallelism), adds the callbacks `ExperimentConfig.triggers` ask
   for, then calls `jl.fit`.
 - **`jl.fit`**: the loop. It runs `steps_per_call` compiled steps at a time
   and calls callbacks in between.
 - **`jl.common`**: utilities with no framework in them: model building blocks
   (`common.nn`), shape checks (`common.shapes`) and 2D geometry. Usable
   without the training loop.
-- **Callbacks and hooks**: callbacks do side effects between compiled calls;
-  hooks are pure and compiled into the step.
+- **Callbacks and hooks**: callbacks do side effects between compiled calls,
+  and need what `run` built (`jl.RunContext`), so they are code; hooks are pure,
+  compiled into the step, and part of the config. A hook must be optional:
+  the task still runs correctly without it.
 
 ## Working on jaxlit itself
 

@@ -15,7 +15,7 @@ import importlib
 from types import ModuleType
 from typing import TYPE_CHECKING
 
-from jaxlit import common, testing
+from jaxlit import common, parallelism, testing
 from jaxlit.callbacks import (
     AtEnd,
     Callback,
@@ -33,11 +33,13 @@ from jaxlit.callbacks import (
 from jaxlit.config import ExperimentConfig, LoopConfig, Triggers
 from jaxlit.data import Data
 from jaxlit.distributed import (
+    Custom,
     Fsdp,
     Logical,
     MeshConfig,
     Partitioner,
     Replicated,
+    Rule,
     Shard,
 )
 from jaxlit.hooks import EmaHook, NanGuardHook, StepHook
@@ -45,6 +47,7 @@ from jaxlit.loop import fit
 from jaxlit.metrics import Metrics
 from jaxlit.model import LinenModel, Model
 from jaxlit.optim import AdamW, Constant, LinearDecay, OptimConfig, Sgd, WarmupCosine
+from jaxlit.parallelism import ParallelismConfig
 from jaxlit.run import RunContext, run
 from jaxlit.state import TrainState
 from jaxlit.supervised import SupervisedTask
@@ -59,6 +62,7 @@ __all__ = [
     "Checkpoint",
     "Constant",
     "Control",
+    "Custom",
     "Data",
     "DataProgress",
     "EarlyStop",
@@ -82,8 +86,10 @@ __all__ = [
     "NoExtra",
     "OptimConfig",
     "PRNGKey",
+    "ParallelismConfig",
     "Partitioner",
     "Replicated",
+    "Rule",
     "RunContext",
     "Sgd",
     "Shard",
@@ -100,6 +106,7 @@ __all__ = [
     "common",
     "evaluate",
     "fit",
+    "parallelism",
     "run",
     "testing",
 ]

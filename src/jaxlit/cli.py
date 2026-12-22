@@ -7,11 +7,13 @@ member values are `ExperimentConfig`s:
     if __name__ == "__main__":
         jl.cli.main(Preset)
 
-    python -m my_project --preset=tiny --workdir=runs/a --set=loop.num_steps=200
+    python -m my_project --preset=tiny --workdir=runs/a
 
-`--preset` names a member (any case; default: the first), `--set` overrides
-one field of its config (`jaxlit.overrides`), and `--workdir` is where the run
-lives. `main` joins the multi-host job, applies `--shape_checks`, and calls
+`--preset` names a member (any case; default: the first) and `--workdir` is
+where the run lives. Nothing else on the command line changes the config: to
+run something different, add a preset, so every run is one that code names.
+
+`main` joins the multi-host job, applies `--shape_checks`, and calls
 `jaxlit.run.run`.
 
 Library modules never define flags: importing jaxlit must not add flags to a
@@ -45,7 +47,7 @@ from typing import Any, cast
 
 from absl import app, flags
 
-from jaxlit import distributed, overrides
+from jaxlit import distributed
 from jaxlit.common.shapes.checks import set_shape_checks
 from jaxlit.config import ExperimentConfig
 from jaxlit.distributed import (
@@ -55,7 +57,6 @@ from jaxlit.distributed import (
     Launch,
     SingleProcess,
 )
-from jaxlit.hooks import StepHook
 from jaxlit.run import CallbackFactory, run
 from jaxlit.tracking import Mode, Wandb
 
@@ -161,9 +162,6 @@ _PRESET = flags.DEFINE_string(
 _WORKDIR = flags.DEFINE_string(
     "workdir", None, "Logs, checkpoints and config.yaml; a rerun resumes here."
 )
-_SET = flags.DEFINE_multi_string(
-    "set", [], "Override one config field, e.g. --set=loop.num_steps=2000. Repeatable."
-)
 
 
 def preset_named[PresetT: enum.Enum](
@@ -194,7 +192,7 @@ def preset_named[PresetT: enum.Enum](
 
 
 def config_from_flags(presets: type[enum.Enum]) -> ExperimentConfig[Any, Any]:
-    """The `--preset` member's config with every `--set` applied.
+    """The `--preset` member's config.
 
     Args:
       presets: the project's preset enum; each value an `ExperimentConfig`.
@@ -203,8 +201,8 @@ def config_from_flags(presets: type[enum.Enum]) -> ExperimentConfig[Any, Any]:
       The config to run.
 
     Raises:
-      app.UsageError: if the preset is unknown, its value is not an
-        `ExperimentConfig`, or an override does not apply.
+      app.UsageError: if the preset is unknown or its value is not an
+        `ExperimentConfig`.
     """
     member = preset_named(presets, _PRESET.value)
     config = member.value
@@ -213,28 +211,24 @@ def config_from_flags(presets: type[enum.Enum]) -> ExperimentConfig[Any, Any]:
             f"{presets.__name__}.{member.name} is a {type(config).__name__}, "
             "not an ExperimentConfig"
         )
-    try:
-        return overrides.apply(cast(ExperimentConfig[Any, Any], config), _SET.value)
-    except ValueError as e:
-        raise app.UsageError(str(e)) from e
+    return cast(ExperimentConfig[Any, Any], config)
 
 
 def main(
     presets: type[enum.Enum],
     *,
     callbacks: CallbackFactory[Any, Any, Any, Any] | None = None,
-    hooks: Sequence[StepHook[Any, Any]] = (),
 ) -> None:
     """Run the preset the command line picks; a project's whole entry point.
 
     Parses flags (through `absl.app`), joins the multi-host job, applies
-    `--shape_checks`, builds the config from `--preset` and `--set`, and calls
+    `--shape_checks`, takes the config of `--preset`, and calls
     `jaxlit.run.run` in `--workdir`, logging to W&B if `--wandb_project` is set.
 
     Args:
       presets: an enum whose member values are `ExperimentConfig`s.
-      callbacks: extra callbacks, as `jaxlit.run.run` takes them.
-      hooks: pure post-step transforms, as `jaxlit.run.run` takes them.
+      callbacks: extra callbacks, as `jaxlit.run.run` takes them. Everything
+        else (layout, hooks) comes from the preset's config.
     """
 
     def _main(argv: list[str]) -> None:
@@ -245,7 +239,7 @@ def main(
 
         Raises:
           app.UsageError: on stray arguments, a missing `--workdir`, or a bad
-            `--preset` / `--set`.
+            `--preset`.
         """
         if len(argv) > 1:
             raise app.UsageError(f"unexpected arguments: {argv[1:]}")
@@ -257,7 +251,6 @@ def main(
             config_from_flags(presets),
             workdir=pathlib.Path(_WORKDIR.value),
             callbacks=callbacks,
-            hooks=hooks,
             wandb=wandb_from_flags(),
         )
 

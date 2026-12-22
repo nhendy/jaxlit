@@ -19,7 +19,7 @@ from {{package}}.task import OUT_DIM, Batch
 class SyntheticData:
     """Fresh random regression batches, and a fixed validation set."""
 
-    # Settings: plain fields, so `--set data.batch_size=256` changes them.
+    # Settings: plain fields, which presets set and config.yaml records.
     batch_size: int = 128
     in_dim: int = 8
 

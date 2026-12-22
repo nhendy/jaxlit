@@ -1,6 +1,6 @@
 [project]
 name = "jaxlit"
-version = "0.2.0"
+version = "0.3.0"
 description = "A typed, Lightning-style training framework for JAX."
 readme = "README.md"
 requires-python = ">=3.12"
@@ -106,6 +106,7 @@ extend-immutable-calls = [
     "jaxlit.callbacks.Every",
     "jaxlit.config.Triggers",
     "jaxlit.optim.OptimConfig",
+    "jaxlit.parallelism.ParallelismConfig",
 ]
 
 [tool.ruff.format]
