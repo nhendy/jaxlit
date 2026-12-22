@@ -188,3 +188,14 @@ Bump the version (`uv version --bump minor`), merge, then push a tag that
 matches it (`git tag v0.3.0 && git push origin v0.3.0`). The release workflow
 builds the wheel, checks that it imports, and attaches it to a GitHub release.
 `jaxlit new` pins new projects to the release it came from.
+
+## License
+
+[0BSD](LICENSE): use, change, sell or redistribute the code for any purpose,
+with no attribution required.
+
+The exception is the sample scenarios in `src/jaxlit/av/testdata/argoverse/`,
+which only the tests use. They belong to Argoverse and are
+[CC BY-NC-SA 4.0](src/jaxlit/av/testdata/argoverse/LICENSE.md), non-commercial
+use only. `pip install` from a wheel or from git does not install them. The
+datasets that `jaxlit.av` reads have their own licenses too.
