@@ -3,7 +3,7 @@
 The ragged-to-static operations every JAX preprocessing pipeline needs, in one
 place so the padding and masking conventions cannot drift between call sites.
 
-Like `jaxlit.geometry`, these are numpy/jax agnostic -- the module is resolved
+Like `jaxlit.common.geometry`, these are numpy/jax agnostic -- the module is resolved
 per call via `etils.enp.lazy.get_xnp`, so they work unchanged inside `jax.jit`.
 No input is ever passed through `np.asarray` (it would concretize a tracer) and
 no branch tests a *value*; the shape branches below are static under trace.
@@ -16,8 +16,8 @@ import jax
 import numpy as np
 from numpy import typing as npt
 
-from jaxlit.shapes import batched
-from jaxlit.shapes.array_module import Array, xnp_for
+from jaxlit.common.shapes import batched
+from jaxlit.common.shapes.array_module import Array, xnp_for
 
 
 @eincheck.check_func("_ *rest, -> _ *rest")

@@ -6,7 +6,7 @@ import flax.linen as nn
 import jax
 import jaxtyping as jt
 
-from jaxlit.distributed import partitioned
+from jaxlit.common.nn.partitioning import partitioned
 
 
 @attrs.frozen
@@ -36,7 +36,7 @@ class MLPConfig:
             float32 either way.
           logical_axes: what the input's features, each hidden layer's units and
             the output's features mean, for logical sharding rules
-            (`jaxlit.distributed.partitioned`). None leaves the weights unlabelled.
+            (`jaxlit.common.nn.partitioning.partitioned`). None leaves the weights unlabelled.
 
         Returns:
           The module.

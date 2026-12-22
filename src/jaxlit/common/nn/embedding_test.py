@@ -7,7 +7,14 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from jaxlit.nn.embedding import Embedding, Harmonics, Identity, Log1p, OneHot, SinCos
+from jaxlit.common.nn.embedding import (
+    Embedding,
+    Harmonics,
+    Identity,
+    Log1p,
+    OneHot,
+    SinCos,
+)
 from jaxlit.testing.fixtures import parameterized_fixture
 
 SINCOS = SinCos(min_scale=0.5, max_scale=200.0, num_frequencies=16)

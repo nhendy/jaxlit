@@ -15,7 +15,7 @@ from flax import struct
 OUT_DIM = 2
 
 
-@jl.shapes.data(x="in_dim", y="out_dim")
+@jl.common.shapes.data(x="in_dim", y="out_dim")
 @struct.dataclass
 class Batch:
     """Inputs and their regression targets."""
@@ -53,7 +53,9 @@ class MyTask(jl.SupervisedTask[Batch, jax.Array, jax.Array, Metrics]):
         Returns:
           The model.
         """
-        mlp = jl.nn.MLPConfig(hidden=self.hidden, norm="layer", activation="relu")
+        mlp = jl.common.nn.MLPConfig(
+            hidden=self.hidden, norm="layer", activation="relu"
+        )
         return jl.LinenModel(module=mlp.make(OUT_DIM))
 
     # 3. Loss and metrics: traced inside jit.

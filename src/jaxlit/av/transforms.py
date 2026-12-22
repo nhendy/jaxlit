@@ -1,7 +1,7 @@
 """Per-example transforms for the Grain pipeline.
 
-All geometry and array shaping comes from `jaxlit.geometry` and
-`jaxlit.shapes.arrays` -- this module contains no math of its own. It is only
+All geometry and array shaping comes from `jaxlit.common.geometry` and
+`jaxlit.common.shapes.arrays` -- this module contains no math of its own. It is only
 responsible for *which* transform applies to *which* field, and for the schema
 invariants that follow.
 
@@ -27,12 +27,12 @@ import eincheck
 import grain
 import numpy as np
 
-from jaxlit import geometry
 from jaxlit.av import codec
 from jaxlit.av.schema import AgentTracks, Scenario, VectorMap
 from jaxlit.av.specs import Budget, TimeWindow
-from jaxlit.shapes import arrays
-from jaxlit.shapes.checks import set_shape_checks
+from jaxlit.common import geometry
+from jaxlit.common.shapes import arrays
+from jaxlit.common.shapes.checks import set_shape_checks
 
 
 @attrs.frozen
@@ -40,7 +40,7 @@ class ShapeChecks(grain.transforms.Map):
     """Apply the run's eincheck setting in whichever process runs the pipeline.
 
     First in the pipeline, on the raw bytes. Grain spawns its workers, so they
-    do not inherit `jaxlit.shapes.checks.set_shape_checks` from the parent; this
+    do not inherit `jaxlit.common.shapes.checks.set_shape_checks` from the parent; this
     transform is pickled into each worker and sets it there. A no-op after the
     first element.
     """
@@ -66,7 +66,7 @@ def _transform(
     """Apply one SE(2) to every spatial field, agents and map alike.
 
     Positions and map points are *points* (translated and rotated); velocities
-    are *directions* (rotated only). `jaxlit.geometry` names that distinction
+    are *directions* (rotated only). `jaxlit.common.geometry` names that distinction
     explicitly because getting it wrong yields plausible-looking output.
     """
     agents, vmap = scenario.agents, scenario.vector_map
@@ -117,7 +117,7 @@ class AgentCentric(grain.transforms.Map):
             )
 
         translation = np.asarray(scenario.agents.position)[ego, t_ref]
-        # A 0-d array, not a float: jaxlit.geometry takes array angles so it
+        # A 0-d array, not a float: jaxlit.common.geometry takes array angles so it
         # can shape-check them and dispatch numpy/jax on them.
         angle = -np.asarray(scenario.agents.heading)[ego, t_ref]
         return _transform(scenario, translation, angle)

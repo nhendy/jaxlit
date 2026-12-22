@@ -9,7 +9,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from jaxlit.shapes.arrays import (
+from jaxlit.common.shapes.arrays import (
     pad_to,
     prefix_mask,
     smallest_k,

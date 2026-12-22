@@ -46,18 +46,18 @@ from attrs import validators as v
 from flax import struct
 from jax.typing import DTypeLike
 
-from jaxlit.converters import as_tuple
-from jaxlit.geometry import distance_to, relative_pose, rotate
-from jaxlit.nn.embedding import Embedding, Harmonics, Log1p, Sinusoid
-from jaxlit.nn.mlp import MLPConfig
-from jaxlit.nn.transformer.kernel import AttentionKernel, fused_attention
-from jaxlit.nn.transformer.tokens import (
+from jaxlit.common.converters import as_tuple
+from jaxlit.common.geometry import distance_to, relative_pose, rotate
+from jaxlit.common.nn.embedding import Embedding, Harmonics, Log1p, Sinusoid
+from jaxlit.common.nn.mlp import MLPConfig
+from jaxlit.common.nn.transformer.kernel import AttentionKernel, fused_attention
+from jaxlit.common.nn.transformer.tokens import (
     Coordinate,
     LocatedToken,
     Position,
 )
-from jaxlit.shapes import batched
-from jaxlit.shapes.arrays import smallest_k
+from jaxlit.common.shapes import batched
+from jaxlit.common.shapes.arrays import smallest_k
 
 
 @batched.data(

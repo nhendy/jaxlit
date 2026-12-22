@@ -12,9 +12,9 @@ import numpy as np
 import pytest
 from flax.traverse_util import flatten_dict
 
-from jaxlit.nn.embedding import Harmonics, OneHot, SinCos
-from jaxlit.nn.mlp import MLPConfig
-from jaxlit.nn.transformer.attention import (
+from jaxlit.common.nn.embedding import Harmonics, OneHot, SinCos
+from jaxlit.common.nn.mlp import MLPConfig
+from jaxlit.common.nn.transformer.attention import (
     AttentionConfig,
     Causal,
     Different,
@@ -26,10 +26,10 @@ from jaxlit.nn.transformer.attention import (
     Same,
     Within,
 )
-from jaxlit.nn.transformer.encodings import Encode
-from jaxlit.nn.transformer.kernel import AttentionKernel, fused_attention
-from jaxlit.nn.transformer.testing import Grid, random_tokens
-from jaxlit.nn.transformer.tokens import (
+from jaxlit.common.nn.transformer.encodings import Encode
+from jaxlit.common.nn.transformer.kernel import AttentionKernel, fused_attention
+from jaxlit.common.nn.transformer.testing import Grid, random_tokens
+from jaxlit.common.nn.transformer.tokens import (
     Coordinate,
     LocatedToken,
     Position,
@@ -37,7 +37,7 @@ from jaxlit.nn.transformer.tokens import (
     from_sequence,
     to_sequence,
 )
-from jaxlit.nn.transformer.transformer import (
+from jaxlit.common.nn.transformer.transformer import (
     CrossAttention,
     FeedForward,
     LayerConfig,
@@ -45,7 +45,7 @@ from jaxlit.nn.transformer.transformer import (
     SelfAttention,
     TransformerConfig,
 )
-from jaxlit.shapes import batched
+from jaxlit.common.shapes import batched
 from jaxlit.testing.fixtures import parameterized_fixture
 
 D_MODEL = 16

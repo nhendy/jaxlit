@@ -7,9 +7,11 @@ and are left out of the wheel.
 
 | Path | What |
 |---|---|
-| `src/jaxlit/` | the training library: `Task`, `fit`, callbacks, hooks, sharding |
-| `src/jaxlit/shapes/` | shape checks (`batched`, `checks`) and array helpers |
-| `src/jaxlit/nn/` | model building blocks: MLP, embeddings, transformer |
+| `src/jaxlit/` | the training framework: `Task`, `Data`, `fit`, `run`, callbacks, hooks, sharding |
+| `src/jaxlit/common/` | utilities with no framework in them (below) |
+| `src/jaxlit/common/shapes/` | shape checks (`batched`, `checks`) and array helpers |
+| `src/jaxlit/common/nn/` | model building blocks: MLP, embeddings, transformer |
+| `src/jaxlit/common/geometry.py`, `converters.py` | 2D geometry; attrs converters |
 | `src/jaxlit/av/` | AV datasets (AV2, WOMD, nuScenes): schema, ingest, pipelines |
 | `src/jaxlit/testing/` | toy tasks and multi-device helpers, public for users' tests |
 | `src/jaxlit/templates/project/` | the project `jaxlit new` writes (`*.tmpl`) |
@@ -23,6 +25,10 @@ all of them (`scripts/check_wheel.py`).
   `testing`; see `pyproject.toml`). Outside `jaxlit.av`, import one with
   `jaxlit._extras.require(...)` inside the function that needs it, never at
   module top.
+- **`jaxlit.common` never imports the framework**; the framework and `jaxlit.av`
+  may import `common`. `common/boundary_test.py` enforces it. A general
+  utility goes in `common`; anything that knows about tasks, states or the
+  loop does not.
 - **Flags live only in `jaxlit/cli.py`.** A library module never calls
   `flags.DEFINE_*`: importing jaxlit must not add flags to a user's program.
 
@@ -34,11 +40,11 @@ all of them (`scripts/check_wheel.py`).
 
 Every function and data class that takes or returns arrays declares its shapes.
 **Before writing or changing a spec, read [docs/shape_checks.md](docs/shape_checks.md)**:
-how eincheck works, what `jaxlit.shapes.batched` adds, and what neither checks.
+how eincheck works, what `jaxlit.common.shapes.batched` adds, and what neither checks.
 
 The rules that get broken most:
 
-1. **Use `jaxlit.shapes.batched`**, and write the shape of one example. Batch dims are
+1. **Use `jaxlit.common.shapes.batched`**, and write the shape of one example. Batch dims are
    implied.
 2. **A dim name checks something only if it appears twice.** Find every output dim
    among the inputs.

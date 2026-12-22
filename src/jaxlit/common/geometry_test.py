@@ -12,7 +12,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from jaxlit.geometry import (
+from jaxlit.common.geometry import (
     arc_length,
     box_corners,
     chunk_polyline,

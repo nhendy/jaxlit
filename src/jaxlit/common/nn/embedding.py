@@ -19,7 +19,7 @@ import numpy as np
 from attrs import validators as v
 from numpy import typing as npt
 
-from jaxlit.shapes.array_module import xnp_for
+from jaxlit.common.shapes.array_module import xnp_for
 
 type _Array = jax.Array | npt.NDArray[Any]
 

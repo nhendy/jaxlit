@@ -5,7 +5,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from jaxlit.shapes.array_module import xnp_for
+from jaxlit.common.shapes.array_module import xnp_for
 
 NON_ARRAYS = [1.0, 3, True, None, "a", [1.0, 2.0], (1.0,), {"x": 1.0}]
 

@@ -1,7 +1,7 @@
 # Shape checks
 
 Two layers: [eincheck](https://eincheck.readthedocs.io/en/main/specifying_shapes.html)
-(0.6.3) parses and checks specs, and `jaxlit.shapes.batched` wraps it so that a spec
+(0.6.3) parses and checks specs, and `jaxlit.common.shapes.batched` wraps it so that a spec
 names only the shape of one example. Everything below was tested against the code.
 
 ## Which one to use
@@ -88,7 +88,7 @@ per step. Never use one for a user-facing error.
 4. Give every nested data class a `$` in its parent.
 5. Test it: change one dim of an input and one of the output, and expect a
    `ValueError`. See `test_specs_tie_the_output_to_the_input` in
-   `src/jaxlit/nn/transformer/transformer_test.py`.
+   `src/jaxlit/common/nn/transformer/transformer_test.py`.
 
 ## Mistakes made here before
 

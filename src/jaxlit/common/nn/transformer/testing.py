@@ -7,8 +7,8 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from jaxlit.geometry import rotate
-from jaxlit.nn.transformer.tokens import LocatedToken, Position
+from jaxlit.common.geometry import rotate
+from jaxlit.common.nn.transformer.tokens import LocatedToken, Position
 
 
 class Grid(enum.Enum):

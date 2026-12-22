@@ -17,7 +17,7 @@ import jax
 import jax.numpy as jnp
 from flax import struct
 
-from jaxlit.shapes import batched
+from jaxlit.common.shapes import batched
 
 
 class Coordinate(enum.Enum):

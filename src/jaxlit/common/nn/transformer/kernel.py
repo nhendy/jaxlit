@@ -1,6 +1,6 @@
 """Scaled dot-product attention over any leading dims, on a choice of kernels.
 
-The shape names are those of `jaxlit.nn.transformer.attention`: `n_queries`, `n_keys`,
+The shape names are those of `jaxlit.common.nn.transformer.attention`: `n_queries`, `n_keys`,
 `n_heads` and `head_dim`.
 """
 
@@ -11,7 +11,7 @@ from typing import Any
 import jax
 import jax.numpy as jnp
 
-from jaxlit.shapes import batched
+from jaxlit.common.shapes import batched
 
 
 class AttentionKernel(enum.Enum):

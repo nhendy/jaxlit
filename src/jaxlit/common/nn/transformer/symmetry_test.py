@@ -16,9 +16,9 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from jaxlit.nn.embedding import Harmonics, Identity, SinCos
-from jaxlit.nn.mlp import MLPConfig
-from jaxlit.nn.transformer.attention import (
+from jaxlit.common.nn.embedding import Harmonics, Identity, SinCos
+from jaxlit.common.nn.mlp import MLPConfig
+from jaxlit.common.nn.transformer.attention import (
     AttentionConfig,
     Causal,
     Different,
@@ -28,10 +28,15 @@ from jaxlit.nn.transformer.attention import (
     RotaryAxis,
     Within,
 )
-from jaxlit.nn.transformer.encodings import Encode
-from jaxlit.nn.transformer.testing import Grid, move_scene, permute, random_tokens
-from jaxlit.nn.transformer.tokens import Coordinate, LocatedToken, Position
-from jaxlit.nn.transformer.transformer import (
+from jaxlit.common.nn.transformer.encodings import Encode
+from jaxlit.common.nn.transformer.testing import (
+    Grid,
+    move_scene,
+    permute,
+    random_tokens,
+)
+from jaxlit.common.nn.transformer.tokens import Coordinate, LocatedToken, Position
+from jaxlit.common.nn.transformer.transformer import (
     CrossAttention,
     FeedForward,
     LayerConfig,

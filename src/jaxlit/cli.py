@@ -46,6 +46,7 @@ from typing import Any, cast
 from absl import app, flags
 
 from jaxlit import distributed, overrides
+from jaxlit.common.shapes.checks import set_shape_checks
 from jaxlit.config import ExperimentConfig
 from jaxlit.distributed import (
     ClusterAuto,
@@ -56,7 +57,6 @@ from jaxlit.distributed import (
 )
 from jaxlit.hooks import StepHook
 from jaxlit.run import CallbackFactory, run
-from jaxlit.shapes.checks import set_shape_checks
 from jaxlit.tracking import Mode, Wandb
 
 _CLUSTER_AUTO = flags.DEFINE_bool(

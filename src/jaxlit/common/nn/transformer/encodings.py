@@ -9,12 +9,12 @@ import jax.numpy as jnp
 from attrs import validators as v
 from jax.typing import DTypeLike
 
-from jaxlit.converters import as_tuple
-from jaxlit.geometry import unit_vector
-from jaxlit.nn.embedding import Embedding
-from jaxlit.nn.mlp import MLPConfig
-from jaxlit.nn.transformer.tokens import Coordinate, Position
-from jaxlit.shapes import batched
+from jaxlit.common.converters import as_tuple
+from jaxlit.common.geometry import unit_vector
+from jaxlit.common.nn.embedding import Embedding
+from jaxlit.common.nn.mlp import MLPConfig
+from jaxlit.common.nn.transformer.tokens import Coordinate, Position
+from jaxlit.common.shapes import batched
 
 
 class AdditiveEncodingConfig(Protocol):

@@ -24,12 +24,12 @@ from collections.abc import Iterator
 
 import numpy as np
 
-from jaxlit import geometry
 from jaxlit.av.schema import AgentTracks, Scenario, VectorMap, encode_scenario_id
 from jaxlit.av.sources._tfrecord import read_records
 from jaxlit.av.sources._womd_proto import scenario_pb2
 from jaxlit.av.specs import WOMD, AgentType, DatasetSpec, PolylineType
-from jaxlit.shapes.array_module import Array
+from jaxlit.common import geometry
+from jaxlit.common.shapes.array_module import Array
 
 # WOMD's 5-way taxonomy. TYPE_OTHER covers everything from debris to animals,
 # which is closer to UNKNOWN than to any concrete class.

@@ -25,7 +25,7 @@ from jaxlit.av.sources.argoverse import (
 )
 from jaxlit.av.specs import AV2, DEFAULT_BUDGETS, AgentType, PolylineType
 from jaxlit.av.transforms import AgentCentric, PadAndMask
-from jaxlit.geometry import chunk_polyline
+from jaxlit.common.geometry import chunk_polyline
 from jaxlit.testing.fixtures import parameterized_fixture
 
 TESTDATA = pathlib.Path(__file__).parent.parent / "testdata" / "argoverse"

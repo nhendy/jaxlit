@@ -43,7 +43,9 @@ class MyTask(jl.SupervisedTask[Batch, jax.Array, jax.Array, Metrics]):
 
     @property
     def model(self):
-        mlp = jl.nn.MLPConfig(hidden=self.hidden, norm="layer", activation="relu")
+        mlp = jl.common.nn.MLPConfig(
+            hidden=self.hidden, norm="layer", activation="relu"
+        )
         return jl.LinenModel(module=mlp.make(OUT_DIM))
 
     # Traced inside jit
@@ -112,7 +114,7 @@ uv run python -m my_project --preset=default --workdir=runs/wide \
 | Use several hosts | Add `--cluster_auto` on SLURM, GKE or Cloud TPU |
 | Run something every N steps | Write a `jl.Callback`; pass `callbacks=` to `jl.cli.main` or `jl.run` |
 | Take full control of the step (RL, EMA, GANs) | Subclass `jl.Task` instead of `jl.SupervisedTask` |
-| Check array shapes | Decorate batches with `@jl.shapes.data(...)`; run with `--shape_checks` |
+| Check array shapes | Decorate batches with `@jl.common.shapes.data(...)`; run with `--shape_checks` |
 | Test my task | `jl.testing.assert_overfits(MyTask(), batch, steps=100, metric="loss", at_most=0.05)` |
 | Train on real data | Write another data class; point a preset's `data=` at it |
 
@@ -144,6 +146,9 @@ project.
   for, then calls `jl.fit`.
 - **`jl.fit`**: the loop. It runs `steps_per_call` compiled steps at a time
   and calls callbacks in between.
+- **`jl.common`**: utilities with no framework in them: model building blocks
+  (`common.nn`), shape checks (`common.shapes`) and 2D geometry. Usable
+  without the training loop.
 - **Callbacks and hooks**: callbacks do side effects between compiled calls;
   hooks are pure and compiled into the step.
 

@@ -32,19 +32,19 @@ import jax.numpy as jnp
 from attrs import validators as v
 from jax.typing import DTypeLike
 
-from jaxlit.converters import as_tuple
-from jaxlit.nn.mlp import MLPConfig
-from jaxlit.nn.transformer.attention import AttentionConfig
-from jaxlit.nn.transformer.encodings import AdditiveEncoding
-from jaxlit.nn.transformer.feature import Feature
-from jaxlit.nn.transformer.kernel import AttentionKernel
-from jaxlit.nn.transformer.tokens import (
+from jaxlit.common.converters import as_tuple
+from jaxlit.common.nn.mlp import MLPConfig
+from jaxlit.common.nn.transformer.attention import AttentionConfig
+from jaxlit.common.nn.transformer.encodings import AdditiveEncoding
+from jaxlit.common.nn.transformer.feature import Feature
+from jaxlit.common.nn.transformer.kernel import AttentionKernel
+from jaxlit.common.nn.transformer.tokens import (
     LocatedToken,
     TokenAxis,
     from_sequence,
     to_sequence,
 )
-from jaxlit.shapes import batched
+from jaxlit.common.shapes import batched
 
 
 @enum.unique

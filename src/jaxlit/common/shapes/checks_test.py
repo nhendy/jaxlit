@@ -2,7 +2,7 @@ import eincheck
 import numpy as np
 import pytest
 
-from jaxlit.shapes.checks import set_shape_checks, shape_checks_enabled
+from jaxlit.common.shapes.checks import set_shape_checks, shape_checks_enabled
 
 
 @eincheck.check_func("n 2 -> n")

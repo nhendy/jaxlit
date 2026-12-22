@@ -2,7 +2,7 @@
 
 Every function here is general: it takes plain arrays, knows nothing about
 `Scenario` or any dataset, and accepts arbitrary leading (batch) dimensions.
-Specs name only the shape of one example; `jaxlit.shapes.batched` implies the rest and
+Specs name only the shape of one example; `jaxlit.common.shapes.batched` implies the rest and
 fixes how batch dims broadcast: each equal or 1, all present or all absent. That
 is deliberate -- preprocessing code should compose
 these rather than re-deriving rotation matrices and arc-length interpolation at
@@ -42,9 +42,9 @@ import jax
 import numpy as np
 from numpy import typing as npt
 
-from jaxlit.shapes import batched
-from jaxlit.shapes.array_module import Array, ArrayOrScalar, xnp_for
-from jaxlit.shapes.batched import NumpyMode
+from jaxlit.common.shapes import batched
+from jaxlit.common.shapes.array_module import Array, ArrayOrScalar, xnp_for
+from jaxlit.common.shapes.batched import NumpyMode
 
 _EPS = 1e-12
 

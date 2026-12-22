@@ -13,10 +13,10 @@ from examples.mnist.data import MnistData
 from examples.mnist.presets import Preset
 from examples.mnist.task import MnistTask
 from jaxlit.callbacks import AtEnd, Every, evaluate
+from jaxlit.common.nn.mlp import MLPConfig
 from jaxlit.config import ExperimentConfig, LoopConfig, Triggers
 from jaxlit.distributed import Shard
 from jaxlit.loop import fit
-from jaxlit.nn.mlp import MLPConfig
 from jaxlit.optim import AdamW, Constant, OptimConfig
 from jaxlit.run import run
 from jaxlit.testing.overfit import assert_overfits

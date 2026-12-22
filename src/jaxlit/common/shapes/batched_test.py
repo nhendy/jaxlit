@@ -12,9 +12,9 @@ import numpy as np
 import pytest
 from flax import struct
 
-from jaxlit.shapes import batched
-from jaxlit.shapes.array_module import xnp_for
-from jaxlit.shapes.batched import NumpyMode
+from jaxlit.common.shapes import batched
+from jaxlit.common.shapes.array_module import xnp_for
+from jaxlit.common.shapes.batched import NumpyMode
 
 BATCHES = [(), (3,), (2, 3)]
 A, T = 5, 7

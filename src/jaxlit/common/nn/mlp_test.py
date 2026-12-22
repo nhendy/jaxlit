@@ -5,7 +5,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from jaxlit.nn.mlp import MLPConfig
+from jaxlit.common.nn.mlp import MLPConfig
 from jaxlit.testing.fixtures import parameterized_fixture
 
 BATCH, FEATURES = 8, 5
@@ -75,5 +75,5 @@ def test_output_dim_comes_from_make(hidden: tuple[int, ...]) -> None:
 
 
 if __name__ == "__main__":
-    # `uv run python -m jaxlit.nn.mlp_test [pytest args]` runs just this file.
+    # `uv run python -m jaxlit.common.nn.mlp_test [pytest args]` runs just this file.
     raise SystemExit(pytest.main([__file__, *sys.argv[1:]]))

@@ -79,7 +79,7 @@ wheel-exclude = ["**/*_test.py", "**/testdata/**", "**/conftest.py"]
 
 [tool.pytest.ini_options]
 # `uv sync` installs jaxlit itself (editable), so tests import it by package
-# path (`from jaxlit.nn.mlp import ...`). The repo root is added for
+# path (`from jaxlit.common.nn.mlp import ...`). The repo root is added for
 # `examples`, which is not part of the package.
 pythonpath = ["."]
 
@@ -97,8 +97,8 @@ extend-select = ["I"]
 # Frozen attrs classes: safe as shared defaults in dataclass fields (RUF009)
 # and argument defaults (B008), because nothing can mutate them.
 extend-immutable-calls = [
-    "jaxlit.nn.embedding.Log1p",
-    "jaxlit.nn.mlp.MLPConfig",
+    "jaxlit.common.nn.embedding.Log1p",
+    "jaxlit.common.nn.mlp.MLPConfig",
     "jaxlit.distributed.MeshConfig",
     "jaxlit.distributed.Replicated",
     "jaxlit.model.LinenModel",
