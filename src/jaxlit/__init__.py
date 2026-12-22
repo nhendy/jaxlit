@@ -15,7 +15,7 @@ import importlib
 from types import ModuleType
 from typing import TYPE_CHECKING
 
-from jaxlit import nn, shapes, testing
+from jaxlit import common, testing
 from jaxlit.callbacks import (
     AtEnd,
     Callback,
@@ -97,11 +97,10 @@ __all__ = [
     "Variables",
     "WarmupCosine",
     "cli",
+    "common",
     "evaluate",
     "fit",
-    "nn",
     "run",
-    "shapes",
     "testing",
 ]
 

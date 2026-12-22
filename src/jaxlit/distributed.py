@@ -357,7 +357,7 @@ def _unique_logical(
 class Logical:
     """Layout from the model's own annotations, mapped through `rules`.
 
-    Layers declare what each weight dim *means* -- `partitioned(init,
+    Layers declare what each weight dim *means* -- `jaxlit.common.nn.partitioning.partitioned(init,
     Feature.EMBED, Feature.HIDDEN)` -- and the rules decide where each meaning
     lives on the mesh. The same model then trains replicated, FSDP, tensor
     parallel or both by swapping rules, with no change to its code.
@@ -386,23 +386,6 @@ class Logical:
 
 
 type StateSharding[StateT] = Replicated | Fsdp | Custom[StateT] | Logical
-
-
-def partitioned[**Ps](
-    init: Callable[Ps, jax.Array], *axes: enum.Enum | None
-) -> Callable[Ps, jax.Array]:
-    """Annotate a Linen initializer with one logical axis (or None) per dim.
-
-    Args:
-      init: a Linen initializer.
-      *axes: the logical axis of each dim of the initialized array; None for a
-        dim that is never split.
-
-    Returns:
-      An initializer whose arrays carry the annotation, for `Logical` layouts.
-    """
-    names = tuple(None if a is None else a.value for a in axes)
-    return cast(Callable[Ps, jax.Array], nn.with_logical_partitioning(init, names))
 
 
 def _is_box(x: object) -> bool:

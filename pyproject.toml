@@ -1,6 +1,6 @@
 [project]
 name = "jaxlit"
-version = "0.1.0"
+version = "0.2.0"
 description = "A typed, Lightning-style training framework for JAX."
 readme = "README.md"
 requires-python = ">=3.12"
@@ -22,6 +22,10 @@ dependencies = [
     "pillow>=12.3.0",
     "pyyaml>=6.0.2",
 ]
+
+[project.scripts]
+# `jaxlit new my-project` writes a project that trains (`jaxlit.scaffold`).
+jaxlit = "jaxlit.scaffold:main"
 
 [project.optional-dependencies]
 # `TensorBoardWriter`; `run_writer` adds it whenever this is installed.
@@ -75,7 +79,7 @@ wheel-exclude = ["**/*_test.py", "**/testdata/**", "**/conftest.py"]
 
 [tool.pytest.ini_options]
 # `uv sync` installs jaxlit itself (editable), so tests import it by package
-# path (`from jaxlit.nn.mlp import ...`). The repo root is added for
+# path (`from jaxlit.common.nn.mlp import ...`). The repo root is added for
 # `examples`, which is not part of the package.
 pythonpath = ["."]
 
@@ -93,8 +97,8 @@ extend-select = ["I"]
 # Frozen attrs classes: safe as shared defaults in dataclass fields (RUF009)
 # and argument defaults (B008), because nothing can mutate them.
 extend-immutable-calls = [
-    "jaxlit.nn.embedding.Log1p",
-    "jaxlit.nn.mlp.MLPConfig",
+    "jaxlit.common.nn.embedding.Log1p",
+    "jaxlit.common.nn.mlp.MLPConfig",
     "jaxlit.distributed.MeshConfig",
     "jaxlit.distributed.Replicated",
     "jaxlit.model.LinenModel",

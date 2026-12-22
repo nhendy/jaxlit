@@ -88,7 +88,7 @@ class DatasetSpec:
     `max_points` alone spends a fixed budget on a polyline of any length, so a
     20 m lane centerline and a 500 m drivable-area ring get the same 20 points
     -- metre resolution for one, 25 m chords for the other. This caps the
-    resulting spacing instead, and `jaxlit.geometry.chunk_polyline` emits as
+    resulting spacing instead, and `jaxlit.common.geometry.chunk_polyline` emits as
     many fixed-length polylines as that takes.
 
     The cost is polyline count, which is what `Budget.max_polylines` pays for,

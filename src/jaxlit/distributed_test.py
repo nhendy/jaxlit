@@ -19,6 +19,7 @@ from jax.sharding import PartitionSpec as P
 
 from examples.mnist import data
 from jaxlit.callbacks import evaluate
+from jaxlit.common.nn.partitioning import partitioned
 from jaxlit.distributed import (
     Axis,
     Coordinator,
@@ -31,7 +32,6 @@ from jaxlit.distributed import (
     batch_size_of,
     fsdp_spec,
     pad_batch,
-    partitioned,
 )
 from jaxlit.testing import multidevice, multiprocess, toy
 

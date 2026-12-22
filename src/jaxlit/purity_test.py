@@ -36,10 +36,7 @@ PACKAGES = (
 # their helpers. They hold no tasks, states or callbacks.
 OUTSIDE = (
     "jaxlit.av",
-    "jaxlit.nn",
-    "jaxlit.shapes",
-    "jaxlit.geometry",
-    "jaxlit.converters",
+    "jaxlit.common",
     "jaxlit.testing.fixtures",
 )
 

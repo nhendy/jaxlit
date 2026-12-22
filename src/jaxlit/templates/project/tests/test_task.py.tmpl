@@ -1,0 +1,24 @@
+"""The first tests every task should have."""
+
+import jaxlit as jl
+import numpy as np
+import pytest
+
+from {{package}}.data import SyntheticData
+from {{package}}.task import Batch, MyTask
+
+
+def test_learns_one_batch() -> None:
+    """The model, loss and metrics can drive the loss down on one batch."""
+    batch = next(
+        iter(
+            SyntheticData(batch_size=64).train(seed=0, shard=jl.Shard(index=0, count=1))
+        )
+    )
+    jl.testing.assert_overfits(MyTask(), batch, steps=300, metric="loss", at_most=0.05)
+
+
+def test_wrong_shapes_are_rejected() -> None:
+    """Inputs and targets must agree on the number of examples."""
+    with pytest.raises(ValueError):
+        Batch(x=np.zeros((4, 8)), y=np.zeros((3, 2)))

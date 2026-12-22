@@ -16,8 +16,8 @@ import tabulate
 
 from jaxlit.av.schema import Scenario
 from jaxlit.av.specs import AgentType, PolylineType
-from jaxlit.geometry import box_corners
-from jaxlit.shapes.array_module import Array
+from jaxlit.common.geometry import box_corners
+from jaxlit.common.shapes.array_module import Array
 
 # Map elements read as context, agents as figure -- so the map is drawn in
 # muted greys and the accent is spent on the ego and the observed/future split.

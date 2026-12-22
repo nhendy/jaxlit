@@ -1,7 +1,7 @@
 """The canonical scenario schema. One shape, three datasets.
 
 Shape checking is eincheck's job, not jaxtyping's: fields are annotated
-`jaxlit.shapes.array_module.Array` (bare -- arrays are numpy before `device_put` and
+`jaxlit.common.shapes.array_module.Array` (bare -- arrays are numpy before `device_put` and
 `jax.Array` after) and every dimension lives in a `check_data` spec. Keeping shapes in one
 place means the annotation and the spec can never drift apart.
 
@@ -27,7 +27,7 @@ import numpy as np
 from flax import struct
 
 from jaxlit.av.specs import DatasetSpec
-from jaxlit.shapes.array_module import Array, ArrayOrScalar
+from jaxlit.common.shapes.array_module import Array, ArrayOrScalar
 
 SCENARIO_ID_BYTES = 64
 """Scenario ids are fixed-width ascii in a uint8 array, never `str`.

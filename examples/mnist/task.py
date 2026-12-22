@@ -9,9 +9,9 @@ from clu import metrics as clu_metrics
 from flax import struct
 
 from examples.mnist.data import MnistBatch
+from jaxlit.common.nn.mlp import MLPConfig
 from jaxlit.metrics import Metrics
 from jaxlit.model import LinenModel
-from jaxlit.nn.mlp import MLPConfig
 from jaxlit.optim import AdamW, Constant, OptimConfig
 from jaxlit.supervised import SupervisedTask
 
@@ -20,7 +20,7 @@ NUM_CLASSES = 10
 
 
 class Classifier(nn.Module):
-    """Flattens images and runs `jaxlit.nn.mlp.MLP`."""
+    """Flattens images and runs `jaxlit.common.nn.mlp.MLP`."""
 
     # The MLP applied to flattened images.
     mlp: MLPConfig

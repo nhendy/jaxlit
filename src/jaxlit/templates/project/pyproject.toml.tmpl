@@ -1,0 +1,41 @@
+[project]
+name = "{{project}}"
+version = "0.1.0"
+description = "Experiments built on jaxlit."
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "{{jaxlit}}",
+]
+
+[project.optional-dependencies]
+gpu = ["{{jaxlit_gpu}}"]
+wandb = ["{{jaxlit_wandb}}"]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.1.1",
+    "ruff>=0.17.8",
+]
+
+[build-system]
+requires = ["uv_build>=0.11.0,<0.15"]
+build-backend = "uv_build"
+
+[tool.ruff.lint]
+extend-select = ["I"]
+
+[tool.ruff.lint.flake8-bugbear]
+# jaxlit's configs are frozen, so they are safe as field defaults.
+extend-immutable-calls = [
+    "jaxlit.AdamW",
+    "jaxlit.Constant",
+    "jaxlit.LinearDecay",
+    "jaxlit.OptimConfig",
+    "jaxlit.Sgd",
+    "jaxlit.WarmupCosine",
+    "jaxlit.common.nn.MLPConfig",
+]
+
+[tool.ruff.lint.isort]
+known-first-party = ["{{package}}"]

@@ -24,7 +24,6 @@ import eincheck
 import numpy as np
 import pyarrow.parquet as pq
 
-from jaxlit import geometry
 from jaxlit.av.schema import (
     AgentTracks,
     Scenario,
@@ -32,6 +31,7 @@ from jaxlit.av.schema import (
     encode_scenario_id,
 )
 from jaxlit.av.specs import AV2, AgentType, DatasetSpec, PolylineType
+from jaxlit.common import geometry
 
 # AV2's 10-way taxonomy onto ours. `construction` (cones, barriers) and
 # `riderless_bicycle` are mapped to STATIC rather than to a vehicle class: they

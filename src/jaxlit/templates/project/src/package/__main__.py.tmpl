@@ -1,0 +1,8 @@
+"""Train: `uv run python -m {{package}} --preset=tiny --workdir=runs/first`."""
+
+import jaxlit as jl
+
+from {{package}}.presets import Preset
+
+if __name__ == "__main__":
+    jl.cli.main(Preset)

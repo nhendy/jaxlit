@@ -1,0 +1,99 @@
+"""The task: what to learn -- the batch it reads, its model, loss and metrics.
+
+It never sees where batches come from; that is `data.py`, and `presets.py`
+joins the two. To make it yours, change `Batch`, `model`, `loss` and
+`metrics`; keep the rest.
+"""
+
+import attrs
+import jax
+import jax.numpy as jnp
+import jaxlit as jl
+from clu import metrics as clu
+from flax import struct
+
+OUT_DIM = 2
+
+
+@jl.common.shapes.data(x="in_dim", y="out_dim")
+@struct.dataclass
+class Batch:
+    """Inputs and their regression targets."""
+
+    # Inputs.
+    x: jl.HostOrDeviceArray
+    # Targets.
+    y: jl.HostOrDeviceArray
+
+
+@struct.dataclass
+class Metrics(jl.Metrics):
+    """What is logged as train/... and eval/<set>/..."""
+
+    # Mean squared error.
+    loss: clu.Average
+
+
+@attrs.frozen(kw_only=True)
+class MyTask(jl.SupervisedTask[Batch, jax.Array, jax.Array, Metrics]):
+    """Regress `sin(x @ w)` with an MLP."""
+
+    # 1. Settings: plain fields, so `--set task.hidden=512,512` changes them
+    #    and config.yaml records them.
+    hidden: tuple[int, ...] = (256, 256)
+    optim: jl.OptimConfig = jl.OptimConfig(
+        optimizer=jl.AdamW(lr=jl.Constant(value=1e-3))
+    )
+
+    # 2. Model.
+    @property
+    def model(self) -> jl.LinenModel[jax.Array, jax.Array]:
+        """An MLP with `hidden` layers and `OUT_DIM` outputs.
+
+        Returns:
+          The model.
+        """
+        mlp = jl.common.nn.MLPConfig(
+            hidden=self.hidden, norm="layer", activation="relu"
+        )
+        return jl.LinenModel(module=mlp.make(OUT_DIM))
+
+    # 3. Loss and metrics: traced inside jit.
+    def inputs(self, batch: Batch) -> jax.Array:
+        """What the model reads.
+
+        Args:
+          batch: one batch.
+
+        Returns:
+          The inputs.
+        """
+        return jnp.asarray(batch.x)
+
+    def loss(self, out: jax.Array, batch: Batch) -> jax.Array:
+        """Squared error per example; the step minimizes its mean.
+
+        Args:
+          out: the model's predictions.
+          batch: supplies the targets.
+
+        Returns:
+          One loss per example.
+        """
+        return jnp.mean((out - jnp.asarray(batch.y)) ** 2, axis=-1)
+
+    def metrics(self, out: jax.Array, batch: Batch, mask: jax.Array | None) -> Metrics:
+        """The batch's metrics.
+
+        Args:
+          out: the model's predictions.
+          batch: supplies the targets.
+          mask: True for real rows in eval, where the framework pads; None in
+            training.
+
+        Returns:
+          The metrics.
+        """
+        return Metrics(
+            loss=clu.Average.from_model_output(self.loss(out, batch), mask=mask)
+        )

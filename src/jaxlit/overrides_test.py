@@ -7,8 +7,8 @@ import attrs
 import pytest
 
 from jaxlit.callbacks import AtEnd, Every, Trigger
+from jaxlit.common.nn.mlp import MLPConfig
 from jaxlit.config import ExperimentConfig, InnerLoop, LoopConfig, Triggers
-from jaxlit.nn.mlp import MLPConfig
 from jaxlit.optim import AdamW, Constant, OptimConfig
 from jaxlit.overrides import apply
 
