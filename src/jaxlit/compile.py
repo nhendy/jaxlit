@@ -18,6 +18,7 @@ from jaxlit.config import InnerLoop
 from jaxlit.distributed import Partitioner
 from jaxlit.hooks import StepHook, with_hooks
 from jaxlit.metrics import Metrics
+from jaxlit.state import Stepped
 from jaxlit.task import Task
 from jaxlit.types import jit
 
@@ -37,7 +38,7 @@ def stack[BatchT](batches: Sequence[BatchT]) -> BatchT:
     return jax.tree.map(lambda *xs: np.stack(xs), *batches)
 
 
-def compile_train[StateT, BatchT, MetricsT: Metrics](
+def compile_train[StateT: Stepped, BatchT, MetricsT: Metrics](
     task: Task[StateT, BatchT, MetricsT, Any],
     *,
     steps_per_call: int,

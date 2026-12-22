@@ -144,17 +144,6 @@ class LinearTask(Task[LinState, Batch, LinMetrics, LinMetrics]):
         loss = (p.w * jnp.asarray(batch.x) + p.b - jnp.asarray(batch.y)) ** 2
         return LinMetrics(loss=clu_metrics.Average.from_model_output(loss, mask=mask))
 
-    def step_of(self, state: LinState) -> jax.Array:
-        """The state's step count.
-
-        Args:
-          state: a training state.
-
-        Returns:
-          `state.step`.
-        """
-        return state.step
-
 
 def make_task() -> LinearTask:
     """The line task with SGD at lr 0.1.

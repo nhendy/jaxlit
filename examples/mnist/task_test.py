@@ -19,6 +19,7 @@ from jaxlit.loop import fit
 from jaxlit.nn.mlp import MLPConfig
 from jaxlit.optim import AdamW, Constant, OptimConfig
 from jaxlit.run import run
+from jaxlit.testing.overfit import assert_overfits
 
 
 def synthetic(n: int = 64) -> data.MnistArrays:
@@ -140,3 +141,19 @@ def test_presets_are_mnist_configs() -> None:
     for preset in Preset:
         assert isinstance(preset.value.task, MnistTask)
         assert isinstance(preset.value.data, MnistData)
+
+
+def test_overfits_with_the_helper() -> None:
+    """What a new project's first test looks like: `assert_overfits` on one batch."""
+    arrays = synthetic(32)
+    batch = data.MnistBatch(image=arrays.images, label=arrays.labels)
+    assert_overfits(
+        MnistTask(
+            mlp=MLPConfig(hidden=(64,), norm="layer", activation="relu"),
+            optim=OptimConfig(optimizer=AdamW(lr=Constant(value=1e-2))),
+        ),
+        batch,
+        steps=100,
+        metric="accuracy",
+        at_least=0.99,
+    )

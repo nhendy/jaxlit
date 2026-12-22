@@ -1,7 +1,7 @@
 """The default train state. Tasks may use their own; nothing in `core` requires this."""
 
 import dataclasses
-from typing import Self, cast
+from typing import Protocol, Self, cast
 
 import jax
 import jax.numpy as jnp
@@ -9,6 +9,22 @@ import optax
 from flax import struct
 
 from jaxlit.types import PRNGKey
+
+
+class Stepped(Protocol):
+    """A training state the loop can resume: it counts its own `train_step` calls.
+
+    `TrainState` is one. A custom state only needs a `step` field (or property).
+    """
+
+    @property
+    def step(self) -> jax.Array:
+        """Number of `train_step` calls so far; a scalar int.
+
+        Returns:
+          The count; the loop resumes from it.
+        """
+        ...
 
 
 @struct.dataclass

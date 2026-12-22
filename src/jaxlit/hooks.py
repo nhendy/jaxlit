@@ -113,7 +113,7 @@ class EmaHook[StateT, MetricsT, ParamsT](StepHook[StateT, MetricsT]):
 class NanGuardHook[StateT, MetricsT](StepHook[StateT, MetricsT]):
     """Drop a step whose loss is not finite: keep `before`, report the metrics.
 
-    A dropped step does not advance `Task.step_of`, so the loop's counter and
+    A dropped step does not advance the state's `step`, so the loop's counter and
     the state's can drift apart by the number of dropped steps.
     """
 

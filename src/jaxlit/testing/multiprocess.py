@@ -258,7 +258,7 @@ def main(
         np.asarray(float(result.loss.compute())),
         np.asarray(int(result.loss.count)),
         np.asarray(restored_equal),
-        np.asarray(int(task.step_of(stopped))),
+        np.asarray(int(stopped.step)),
         np.asarray(len(writer.writers)),
         *toy.flat_params(state),
     )

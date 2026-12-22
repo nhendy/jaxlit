@@ -155,17 +155,6 @@ class ToyTask(Task[ToyState, ToyBatch, ToyMetrics, ToyMetrics]):
         loss = self._sq(state.params, batch)
         return ToyMetrics(loss=clu_metrics.Average.from_model_output(loss, mask=mask))
 
-    def step_of(self, state: ToyState) -> jax.Array:
-        """The state's step count.
-
-        Args:
-          state: a training state.
-
-        Returns:
-          `state.step`.
-        """
-        return state.step
-
 
 def _data(seed: int, n: int) -> ToyBatch:
     """`n` examples of `y = sin(x @ w)`, `w` fixed across seeds.

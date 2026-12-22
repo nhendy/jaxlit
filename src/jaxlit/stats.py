@@ -25,7 +25,7 @@ from absl import logging
 from jax.extend import core as jcore
 
 from jaxlit.distributed import batch_size_of
-from jaxlit.state import TrainState
+from jaxlit.state import Stepped, TrainState
 from jaxlit.task import Task
 
 # Parameter breakdown depth: `params/Block_0` rather than every kernel.
@@ -320,7 +320,7 @@ def step_bytes(fn: Any, *args: Any) -> float | None:
     return None if value is None else float(value)
 
 
-def summarize[StateT, BatchT](
+def summarize[StateT: Stepped, BatchT](
     task: Task[StateT, BatchT, Any, Any], state: StateT, batch: BatchT
 ) -> ModelSummary:
     """Params of `state`, and FLOPs and memory traffic of one `task.train_step`.

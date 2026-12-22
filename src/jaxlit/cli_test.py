@@ -69,3 +69,16 @@ def test_values_must_be_experiment_configs() -> None:
     """An enum of something else is refused, naming the member."""
     with pytest.raises(app.UsageError, match="NotConfigs.ONE is a int"):
         cli.config_from_flags(NotConfigs)
+
+
+def test_importing_jaxlit_defines_no_flags() -> None:
+    """`import jaxlit` leaves a program's flags alone; `jl.cli` adds them on use."""
+    import subprocess
+    import sys
+
+    code = (
+        "from absl import flags; import jaxlit as jl; "
+        "assert 'preset' not in flags.FLAGS, 'flags at import'; "
+        "jl.cli.main; assert 'preset' in flags.FLAGS"
+    )
+    subprocess.run([sys.executable, "-c", code], check=True)
