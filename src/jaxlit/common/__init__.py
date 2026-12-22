@@ -9,9 +9,8 @@ be used without the training loop.
 | `jaxlit.common.converters` | attrs converters for config fields |
 | `jaxlit.common.nn` | MLP, embeddings, transformer |
 | `jaxlit.common.shapes` | shape checks (`batched`, `checks`) and array helpers |
-| `jaxlit.common.trees` | pure pytree functions (`moving_average`) |
 """
 
-from jaxlit.common import converters, geometry, nn, shapes, trees
+from jaxlit.common import converters, geometry, nn, shapes
 
-__all__ = ["converters", "geometry", "nn", "shapes", "trees"]
+__all__ = ["converters", "geometry", "nn", "shapes"]

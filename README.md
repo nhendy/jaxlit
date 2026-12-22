@@ -117,8 +117,8 @@ Every run is then one that code names, and its preset says exactly what ran.
 | Log to Weights & Biases | `uv sync --extra wandb`, then add `--wandb_project=my-project` |
 | Resume a run | Run the same command with the same `--workdir` |
 | Use several hosts | Add `--cluster_auto` on SLURM, GKE or Cloud TPU |
-| Shard weights (FSDP, tensor parallel) | `parallel=jl.NamedLayout(layout=jl.Layout.TENSOR, model_parallel=4)` in a preset |
-| Lay out an unusual state (RL envs) | A small class with `mesh` and `sharding` properties, as `parallel=` (`jl.Parallelism`) |
+| Shard weights (FSDP, tensor parallel) | `parallelism=jl.parallelism.tensor_parallel(model=4)` in a preset |
+| Shard an unusual state (RL envs) | `parallelism=jl.ParallelismConfig(sharding=jl.Custom(specs=...))` |
 | Guard or check every step | A `jl.StepHook` in a preset's `hooks=` |
 | Run something every N steps | Write a `jl.Callback`; pass `callbacks=` to `jl.cli.main` or `jl.run` |
 | Take full control of the step (RL, an EMA of the weights, GANs) | Subclass `jl.Task` instead of `jl.SupervisedTask` |
@@ -146,14 +146,14 @@ project.
 - **Task**: a frozen class. Its fields are the settings, and its step methods
   are pure and get jitted.
 - **Data**: a frozen class with `train` and `eval`, run once on the host.
-- **`ExperimentConfig`**: task + data + loop + triggers + parallel + hooks,
+- **`ExperimentConfig`**: task + data + loop + triggers + parallelism + hooks,
   each answering one question. It's the only place the task and the data meet;
   the type checker rejects data whose batches don't match the task's. A
-  setting goes with the part whose results depend on it: the layout changes
-  only speed and memory, so it is `parallel`, not the task's; an average of
+  setting goes with the part whose results depend on it: parallelism changes
+  only speed and memory, so it is the experiment's, not the task's; an average of
   the weights the task evaluates is the task's own step, not a hook.
 - **`jl.run`**: builds writers, the device mesh and checkpoints, restores or
-  initializes the state (a checkpoint resumes under any layout), adds the callbacks `ExperimentConfig.triggers` ask
+  initializes the state (a checkpoint resumes under any parallelism), adds the callbacks `ExperimentConfig.triggers` ask
   for, then calls `jl.fit`.
 - **`jl.fit`**: the loop. It runs `steps_per_call` compiled steps at a time
   and calls callbacks in between.

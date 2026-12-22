@@ -30,7 +30,7 @@ from jaxlit.distributed import (
 from jaxlit.loop import fit
 from jaxlit.metrics import Metrics
 from jaxlit.model import LinenModel
-from jaxlit.parallel import ParallelConfig
+from jaxlit.parallelism import ParallelismConfig
 from jaxlit.run import run as run_experiment
 from jaxlit.state import TrainState
 from jaxlit.task import Task
@@ -387,13 +387,13 @@ def fsdp() -> tuple[np.ndarray, ...]:
 
 
 def resume_config(
-    num_steps: int, parallel: ParallelConfig
+    num_steps: int, parallelism: ParallelismConfig
 ) -> ExperimentConfig[ToyTask, ToyData]:
     """The toy experiment, checkpointing at the end and logging nothing.
 
     Args:
       num_steps: train steps; a run past a checkpoint resumes from it.
-      parallel: the layout.
+      parallelism: the mesh and the state's sharding.
 
     Returns:
       The config.
@@ -403,11 +403,11 @@ def resume_config(
         data=ToyData(),
         loop=LoopConfig(num_steps=num_steps, steps_per_call=5),
         triggers=Triggers(log=None, eval=None, checkpoint=AtEnd()),
-        parallel=parallel,
+        parallelism=parallelism,
     )
 
 
-def relayout() -> tuple[np.ndarray, ...]:
+def reshard() -> tuple[np.ndarray, ...]:
     """10 steps under 2x4 data x FSDP, then resumed to 20 under data parallelism.
 
     Needs 8 devices.
@@ -416,11 +416,13 @@ def relayout() -> tuple[np.ndarray, ...]:
       `(final step, specs after the FSDP run, specs after the resumed run,
       *final param leaves)`.
     """
-    fsdp = ParallelConfig(mesh=MeshConfig(data=2, fsdp=4), sharding=Fsdp(min_size=1024))
+    fsdp = ParallelismConfig(
+        mesh=MeshConfig(data=2, fsdp=4), sharding=Fsdp(min_size=1024)
+    )
     with tempfile.TemporaryDirectory() as workdir:
         first = run_experiment(resume_config(10, fsdp), workdir=workdir)
         before = specs(first)
-        second = run_experiment(resume_config(20, ParallelConfig()), workdir=workdir)
+        second = run_experiment(resume_config(20, ParallelismConfig()), workdir=workdir)
     return (
         np.asarray(int(second.step)),
         np.asarray(before),

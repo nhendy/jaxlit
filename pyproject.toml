@@ -106,8 +106,7 @@ extend-immutable-calls = [
     "jaxlit.callbacks.Every",
     "jaxlit.config.Triggers",
     "jaxlit.optim.OptimConfig",
-    "jaxlit.parallel.NamedLayout",
-    "jaxlit.parallel.ParallelConfig",
+    "jaxlit.parallelism.ParallelismConfig",
 ]
 
 [tool.ruff.format]

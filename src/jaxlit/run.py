@@ -78,9 +78,9 @@ def run[StateT: Stepped, BatchT, MetricsT: Metrics, EvalMetricsT: Metrics](
     """Train `config.task` on `config.data` in `workdir`, resuming from its latest checkpoint.
 
     In order: write `config.yaml` and open the writers; read `config.data`'s train
-    and eval batches for this process; build the mesh `config.parallel` asks
-    for; restore the latest checkpoint (laid out as `config.parallel` says,
-    whatever layout saved it) or start fresh; add `LogMetrics`, one `Evaluate` per eval set
+    and eval batches for this process; build the mesh of `config.parallelism`;
+    restore the latest checkpoint (sharded as `config.parallelism` says,
+    however it was sharded when saved) or start fresh; add `LogMetrics`, one `Evaluate` per eval set
     and `Checkpoint` as `config.triggers` say, then `callbacks(ctx)`; call
     `fit` with `config.hooks`.
 
@@ -105,8 +105,8 @@ def run[StateT: Stepped, BatchT, MetricsT: Metrics, EvalMetricsT: Metrics](
     batches = iter(config.data.train(seed=loop.seed, shard=shard))
     evals = config.data.eval(shard=shard)
 
-    partitioner = Partitioner.create(config.parallel.mesh)
-    sharding = config.parallel.sharding
+    partitioner = Partitioner.create(config.parallelism.mesh)
+    sharding = config.parallelism.sharding
     manager = ocp.CheckpointManager(workdir / CHECKPOINT_DIR)
     first = next(batches)
     abstract = partitioner.abstract_state(

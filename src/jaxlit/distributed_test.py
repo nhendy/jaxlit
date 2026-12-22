@@ -33,7 +33,7 @@ from jaxlit.distributed import (
     fsdp_spec,
     pad_batch,
 )
-from jaxlit.parallel import ParallelConfig
+from jaxlit.parallelism import ParallelismConfig
 from jaxlit.run import run
 from jaxlit.testing import multidevice, multiprocess, toy
 
@@ -209,8 +209,8 @@ def test_fsdp_matches_one_device(
     _assert_matches(got, reference)
 
 
-def test_resume_moves_the_checkpoint_to_a_new_layout(tmp_path: pathlib.Path) -> None:
-    """A run saved under FSDP resumes under data parallelism, laid out anew.
+def test_resume_reshards_the_checkpoint(tmp_path: pathlib.Path) -> None:
+    """A run saved under FSDP resumes under data parallelism, resharded.
 
     The resumed params equal those of the same two runs on one device, so the
     checkpoint was restored whole, only placed differently.
@@ -218,16 +218,16 @@ def test_resume_moves_the_checkpoint_to_a_new_layout(tmp_path: pathlib.Path) -> 
     Args:
       tmp_path: holds the worker's output and the reference's workdir.
     """
-    out = str(tmp_path / "relayout.npz")
-    multidevice.run_with_devices("jaxlit.testing.toy:relayout", out, devices=8)
+    out = str(tmp_path / "reshard.npz")
+    multidevice.run_with_devices("jaxlit.testing.toy:reshard", out, devices=8)
     step, before, after, *leaves = multidevice.load(out)
     assert int(step) == 20
     assert "P('fsdp', None)" in [str(s) for s in before]
     assert {str(s) for s in after} == {"P()"}
 
     workdir = tmp_path / "reference"
-    run(toy.resume_config(10, ParallelConfig()), workdir=workdir)
-    reference = run(toy.resume_config(20, ParallelConfig()), workdir=workdir)
+    run(toy.resume_config(10, ParallelismConfig()), workdir=workdir)
+    reference = run(toy.resume_config(20, ParallelismConfig()), workdir=workdir)
     for got, want in zip(leaves, toy.flat_params(reference), strict=True):
         np.testing.assert_allclose(got, want, rtol=1e-5, atol=1e-6)
 

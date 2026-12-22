@@ -8,7 +8,7 @@ from attrs import validators as v
 
 from jaxlit.callbacks import AtEnd, Every, Trigger
 from jaxlit.hooks import StepHook
-from jaxlit.parallel import ParallelConfig, Parallelism
+from jaxlit.parallelism import ParallelismConfig
 
 
 def _divisible_by_steps_per_call(
@@ -82,15 +82,15 @@ class ExperimentConfig[TaskT, DataT]:
 
     Each part answers one question and knows nothing of the others:
 
-        task      what is computed: model, loss, optimizer, the state's contents
-        data      where batches come from
-        loop      how long, in what steps, from what seed
-        triggers  when to log, evaluate and checkpoint
-        parallel  where it runs: the mesh, and the state's layout on it
-        hooks     optional transforms compiled into every step
+        task         what is computed: model, loss, optimizer, the state's contents
+        data         where batches come from
+        loop         how long, in what steps, from what seed
+        triggers     when to log, evaluate and checkpoint
+        parallelism  where it runs: the device mesh, and the state's sharding
+        hooks        optional transforms compiled into every step
 
-    A setting goes with the part whose results depend on it. A layout changes
-    only speed and memory, so it is not the task's; an average of the weights
+    A setting goes with the part whose results depend on it. Parallelism
+    changes only speed and memory, so it is not the task's; an average of the weights
     that the task evaluates is the task's own step logic, not a hook.
 
     Task and data are separate settings classes; this is the only place that
@@ -108,9 +108,9 @@ class ExperimentConfig[TaskT, DataT]:
     loop: LoopConfig
     # When to log, evaluate and checkpoint.
     triggers: Triggers = Triggers()
-    # The mesh and the state's layout: a `jaxlit.parallel.Parallelism`. The
-    # default is data parallelism over every device.
-    parallel: Parallelism = ParallelConfig()
+    # The device mesh and the state's sharding on it; the default is data
+    # parallelism over every device (`jaxlit.parallelism`).
+    parallelism: ParallelismConfig = ParallelismConfig()
     # Applied after each train step, in order. Only hooks the task runs
     # correctly without: guards, checks, projections.
     hooks: tuple[StepHook[Any, Any], ...] = ()

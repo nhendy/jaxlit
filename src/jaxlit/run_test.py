@@ -13,7 +13,7 @@ from jaxlit.callbacks import AtEnd, Callback, Control, Every, StepEvent
 from jaxlit.config import ExperimentConfig, LoopConfig, Triggers
 from jaxlit.distributed import MeshConfig, Shard
 from jaxlit.hooks import StepHook
-from jaxlit.parallel import ParallelConfig
+from jaxlit.parallelism import ParallelismConfig
 from jaxlit.run import RunContext, run
 from jaxlit.testing import toy
 
@@ -160,7 +160,7 @@ class ZeroParams(StepHook[toy.ToyState, toy.ToyMetrics]):
 
 
 def test_hooks_and_layout_come_from_the_config(tmp_path: pathlib.Path) -> None:
-    """`run` compiles `config.hooks` into the step and builds `config.parallel`'s mesh.
+    """`run` compiles `config.hooks` into the step and builds `config.parallelism`'s mesh.
 
     Args:
       tmp_path: the workdir.
@@ -187,7 +187,7 @@ def test_hooks_and_layout_come_from_the_config(tmp_path: pathlib.Path) -> None:
         config(5),
         triggers=Triggers(log=None, eval=None, checkpoint=None),
         hooks=(ZeroParams(),),
-        parallel=ParallelConfig(mesh=MeshConfig(data=1, fsdp=-1)),
+        parallelism=ParallelismConfig(mesh=MeshConfig(data=1, fsdp=-1)),
     )
     state = run(cfg, workdir=tmp_path, callbacks=callbacks)
     assert all(not np.asarray(leaf).any() for leaf in jax.tree.leaves(state.params))
