@@ -1,9 +1,9 @@
-"""`jaxlit.cli`: picking a preset and applying `--set` from the command line."""
+"""`jaxlit.cli`: picking a preset from the command line."""
 
 import enum
 
 import pytest
-from absl import app
+from absl import app, flags
 from absl.testing import flagsaver
 
 from jaxlit import cli
@@ -50,19 +50,16 @@ def test_unknown_preset_lists_the_choices() -> None:
         cli.preset_named(Preset, "bigg")
 
 
-@flagsaver.flagsaver(preset="big", set=["loop.num_steps=2000"])
-def test_config_from_flags_applies_set() -> None:
-    """The picked preset's config, with each `--set` applied."""
-    cfg = cli.config_from_flags(Preset)
-    assert cfg.task == LoopConfig(num_steps=2)
-    assert cfg.loop.num_steps == 2000
+@flagsaver.flagsaver(preset="big")
+def test_config_from_flags_is_the_preset_unchanged() -> None:
+    """The picked preset's config, exactly as the code wrote it."""
+    assert cli.config_from_flags(Preset) == Preset.BIG.value
 
 
-@flagsaver.flagsaver(set=["loop.num_stepz=2"])
-def test_bad_set_is_a_usage_error() -> None:
-    """A bad override stops the program with a usage message, not a traceback."""
-    with pytest.raises(app.UsageError, match="no field 'num_stepz'"):
-        cli.config_from_flags(Preset)
+def test_the_command_line_cannot_change_a_config() -> None:
+    """There is no `--set`: a different run is a different preset."""
+    assert "preset" in flags.FLAGS
+    assert "set" not in flags.FLAGS
 
 
 def test_values_must_be_experiment_configs() -> None:

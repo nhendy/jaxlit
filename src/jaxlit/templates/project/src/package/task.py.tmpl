@@ -38,8 +38,7 @@ class Metrics(jl.Metrics):
 class MyTask(jl.SupervisedTask[Batch, jax.Array, jax.Array, Metrics]):
     """Regress `sin(x @ w)` with an MLP."""
 
-    # 1. Settings: plain fields, so `--set task.hidden=512,512` changes them
-    #    and config.yaml records them.
+    # 1. Settings: plain fields, which presets set and config.yaml records.
     hidden: tuple[int, ...] = (256, 256)
     optim: jl.OptimConfig = jl.OptimConfig(
         optimizer=jl.AdamW(lr=jl.Constant(value=1e-3))

@@ -16,7 +16,7 @@ class Task[StateT: Stepped, BatchT, MetricsT, EvalMetricsT](abc.ABC):
 
     Subclasses must be `@attrs.frozen(kw_only=True)`. The task is its own
     config: its fields are its settings (layer sizes, an `OptimConfig`), plain
-    data that `config.yaml` records and `--set` changes. Live objects built
+    data that `config.yaml` records. Live objects built
     from them (a linen module, an optax transform) are properties, not fields.
 
     A task knows nothing about where batches come from: that is a

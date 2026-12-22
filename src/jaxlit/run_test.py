@@ -1,13 +1,19 @@
 """`run`: the standard wiring around `fit`, on the toy task."""
 
 import csv
+import dataclasses
 import pathlib
 
 import attrs
+import jax
+import jax.numpy as jnp
+import numpy as np
 
 from jaxlit.callbacks import AtEnd, Callback, Control, Every, StepEvent
 from jaxlit.config import ExperimentConfig, LoopConfig, Triggers
-from jaxlit.distributed import Shard
+from jaxlit.distributed import MeshConfig, Shard
+from jaxlit.hooks import StepHook
+from jaxlit.parallel import ParallelConfig
 from jaxlit.run import RunContext, run
 from jaxlit.testing import toy
 
@@ -129,3 +135,61 @@ def test_toy_data_splits_eval_rows_across_processes() -> None:
         for i in range(2)
     ]
     assert sum(rows_per_shard) == toy.EVAL_EXAMPLES
+
+
+@attrs.frozen(kw_only=True)
+class ZeroParams(StepHook[toy.ToyState, toy.ToyMetrics]):
+    """Sets every parameter to zero after each step; visible in the result."""
+
+    def __call__(
+        self, before: toy.ToyState, after: toy.ToyState, metrics: toy.ToyMetrics
+    ) -> tuple[toy.ToyState, toy.ToyMetrics]:
+        """Zero the params.
+
+        Args:
+          before: unused.
+          after: the state after the step.
+          metrics: passed through.
+
+        Returns:
+          `after` with zero params, and `metrics`.
+        """
+        del before
+        zeros = jax.tree.map(jnp.zeros_like, after.params)
+        return dataclasses.replace(after, params=zeros), metrics
+
+
+def test_hooks_and_layout_come_from_the_config(tmp_path: pathlib.Path) -> None:
+    """`run` compiles `config.hooks` into the step and builds `config.parallel`'s mesh.
+
+    Args:
+      tmp_path: the workdir.
+    """
+    meshes: list[tuple[int, ...]] = []
+    wandbs: list[object] = []
+
+    def callbacks(
+        ctx: RunContext[toy.ToyState, toy.ToyBatch, toy.ToyMetrics, toy.ToyMetrics],
+    ) -> list[Callback[toy.ToyState, toy.ToyMetrics, None]]:
+        """Record the mesh and W&B run `run` built.
+
+        Args:
+          ctx: what `run` built.
+
+        Returns:
+          No callbacks.
+        """
+        meshes.append(tuple(ctx.partitioner.mesh.devices.shape))
+        wandbs.append(ctx.wandb)
+        return []
+
+    cfg = attrs.evolve(
+        config(5),
+        triggers=Triggers(log=None, eval=None, checkpoint=None),
+        hooks=(ZeroParams(),),
+        parallel=ParallelConfig(mesh=MeshConfig(data=1, fsdp=-1)),
+    )
+    state = run(cfg, workdir=tmp_path, callbacks=callbacks)
+    assert all(not np.asarray(leaf).any() for leaf in jax.tree.leaves(state.params))
+    assert meshes == [(1, len(jax.devices()), 1)]
+    assert wandbs == [None]

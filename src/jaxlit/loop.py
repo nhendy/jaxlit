@@ -50,7 +50,8 @@ def fit[StateT: Stepped, BatchT, MetricsT: Metrics](
       state: resume from here instead of `task.init` -- typically the result
         of `jaxlit.callbacks.restore_latest`. Its buffers are donated to the
         first step: use the returned state, not this one, afterwards.
-      partitioner: the device mesh. Defaults to `config.mesh` over every device.
+      partitioner: the device mesh. Defaults to data parallelism over every
+        device.
         Callbacks that compute (`Evaluate`) must be given the same one.
       sharding: how the state is laid out on the mesh.
 
@@ -62,9 +63,7 @@ def fit[StateT: Stepped, BatchT, MetricsT: Metrics](
     Returns:
       The final state.
     """
-    partitioner = (
-        Partitioner.create(config.mesh) if partitioner is None else partitioner
-    )
+    partitioner = Partitioner.create() if partitioner is None else partitioner
     batches = iter(train)
     k = config.steps_per_call
     if state is None:

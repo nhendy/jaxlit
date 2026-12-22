@@ -45,6 +45,7 @@ from jaxlit.loop import fit
 from jaxlit.metrics import Metrics
 from jaxlit.model import LinenModel, Model
 from jaxlit.optim import AdamW, Constant, LinearDecay, OptimConfig, Sgd, WarmupCosine
+from jaxlit.parallel import Layout, NamedLayout, ParallelConfig, Parallelism
 from jaxlit.run import RunContext, run
 from jaxlit.state import TrainState
 from jaxlit.supervised import SupervisedTask
@@ -68,6 +69,7 @@ __all__ = [
     "ExperimentConfig",
     "Fsdp",
     "HostOrDeviceArray",
+    "Layout",
     "LinearDecay",
     "LinenModel",
     "LogMetrics",
@@ -77,11 +79,14 @@ __all__ = [
     "MetricWriter",
     "Metrics",
     "Model",
+    "NamedLayout",
     "NanGuardHook",
     "NoBatch",
     "NoExtra",
     "OptimConfig",
     "PRNGKey",
+    "ParallelConfig",
+    "Parallelism",
     "Partitioner",
     "Replicated",
     "RunContext",

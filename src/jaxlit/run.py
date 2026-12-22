@@ -28,9 +28,8 @@ from jaxlit.callbacks import (
 )
 from jaxlit.config import ExperimentConfig
 from jaxlit.data import Data
-from jaxlit.distributed import Partitioner, Replicated, Shard, StateSharding
+from jaxlit.distributed import Partitioner, Shard
 from jaxlit.export import run_writer
-from jaxlit.hooks import StepHook
 from jaxlit.loop import fit
 from jaxlit.metrics import Metrics
 from jaxlit.state import Stepped
@@ -56,6 +55,9 @@ class RunContext[StateT: Stepped, BatchT, MetricsT, EvalMetricsT]:
     writer: MetricWriter
     # Orbax manager of `<workdir>/ckpt`.
     manager: ocp.CheckpointManager
+    # The W&B run being logged to, for callbacks that upload media or files;
+    # None without W&B.
+    wandb: Wandb | None
 
 
 type CallbackFactory[StateT: Stepped, BatchT, MetricsT, EvalMetricsT] = Callable[
@@ -71,17 +73,16 @@ def run[StateT: Stepped, BatchT, MetricsT: Metrics, EvalMetricsT: Metrics](
     *,
     workdir: pathlib.Path | str,
     callbacks: CallbackFactory[StateT, BatchT, MetricsT, EvalMetricsT] | None = None,
-    hooks: Sequence[StepHook[StateT, MetricsT]] = (),
-    sharding: StateSharding[StateT] = Replicated(),
     wandb: Wandb | None = None,
 ) -> StateT:
     """Train `config.task` on `config.data` in `workdir`, resuming from its latest checkpoint.
 
     In order: write `config.yaml` and open the writers; read `config.data`'s train
-    and eval batches for this process; build the mesh; restore the latest
-    checkpoint or start fresh; add `LogMetrics`, one `Evaluate` per eval set
+    and eval batches for this process; build the mesh `config.parallel` asks
+    for; restore the latest checkpoint (laid out as `config.parallel` says,
+    whatever layout saved it) or start fresh; add `LogMetrics`, one `Evaluate` per eval set
     and `Checkpoint` as `config.triggers` say, then `callbacks(ctx)`; call
-    `fit`.
+    `fit` with `config.hooks`.
 
     Multi-host: every process calls `run` with the same arguments, after
     `jaxlit.distributed.initialize`. Each reads its own shard of the data.
@@ -91,8 +92,6 @@ def run[StateT: Stepped, BatchT, MetricsT: Metrics, EvalMetricsT: Metrics](
       workdir: logs, checkpoints and `config.yaml`; created if missing.
       callbacks: builds extra callbacks from what `run` built (`RunContext`),
         so they can share its writer and mesh. Run after the standard ones.
-      hooks: pure post-step transforms, compiled into the step.
-      sharding: how the state is laid out on the mesh.
       wandb: also log to this W&B run; None for no W&B.
 
     Returns:
@@ -106,7 +105,8 @@ def run[StateT: Stepped, BatchT, MetricsT: Metrics, EvalMetricsT: Metrics](
     batches = iter(config.data.train(seed=loop.seed, shard=shard))
     evals = config.data.eval(shard=shard)
 
-    partitioner = Partitioner.create(loop.mesh)
+    partitioner = Partitioner.create(config.parallel.mesh)
+    sharding = config.parallel.sharding
     manager = ocp.CheckpointManager(workdir / CHECKPOINT_DIR)
     first = next(batches)
     abstract = partitioner.abstract_state(
@@ -144,6 +144,7 @@ def run[StateT: Stepped, BatchT, MetricsT: Metrics, EvalMetricsT: Metrics](
         partitioner=partitioner,
         writer=writer,
         manager=manager,
+        wandb=wandb,
     )
     extra = () if callbacks is None else callbacks(ctx)
 
@@ -151,7 +152,7 @@ def run[StateT: Stepped, BatchT, MetricsT: Metrics, EvalMetricsT: Metrics](
         task,
         config=loop,
         train=itertools.chain([first], batches),
-        hooks=hooks,
+        hooks=config.hooks,
         callbacks=(*standard, *extra),
         state=state,
         partitioner=partitioner,

@@ -6,8 +6,8 @@ Experiments built on [jaxlit](https://github.com/nhendy/jaxlit).
 # Train the tiny preset: about a minute on a laptop CPU.
 uv run python -m {{package}} --preset=tiny --workdir=runs/first
 
-# The full run, with a setting changed from the command line.
-uv run python -m {{package}} --preset=default --workdir=runs/wide --set=task.hidden=512,512
+# The full run. To change a setting, add a preset in presets.py.
+uv run python -m {{package}} --preset=default --workdir=runs/default
 
 # Test the task.
 uv run pytest

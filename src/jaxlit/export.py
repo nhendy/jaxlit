@@ -17,6 +17,7 @@ import csv
 import enum
 import itertools
 import pathlib
+import types
 from collections.abc import Iterator
 from typing import Any, cast
 
@@ -50,7 +51,9 @@ def to_plain(value: object) -> object:
     """A config tree as YAML-safe builtins. The I/O boundary: strings start here.
 
     attrs classes become dicts with a `kind` key naming the class; enums their
-    member name; paths strings; tuples lists; anything else unknown its repr.
+    member name; paths strings; tuples lists; functions their dotted name
+    (`tasks.ppo.sharding.env_specs`), the same in every run; anything else
+    unknown its repr.
 
     Args:
       value: a config, or any value inside one.
@@ -72,6 +75,8 @@ def to_plain(value: object) -> object:
             return [to_plain(x) for x in value]
         case bool() | int() | float() | str() | None:
             return value
+        case types.FunctionType() | types.BuiltinFunctionType():
+            return f"{value.__module__}.{value.__qualname__}"
         case _:
             return repr(value)
 

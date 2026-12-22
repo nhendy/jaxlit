@@ -17,6 +17,8 @@ import attrs
 import jax
 from attrs import validators as v
 
+from jaxlit.common.trees import moving_average
+
 
 @attrs.frozen(kw_only=True)
 class StepHook[StateT, MetricsT](abc.ABC):
@@ -78,7 +80,12 @@ def with_hooks[StateT, BatchT, MetricsT](
 
 @attrs.frozen(kw_only=True)
 class EmaHook[StateT, MetricsT, ParamsT](StepHook[StateT, MetricsT]):
-    """Exponential moving average of params: `ema <- decay * ema + (1 - decay) * p`."""
+    """Exponential moving average of params: `ema <- decay * ema + (1 - decay) * p`.
+
+    For an average the task itself reads (to evaluate or sample from it), call
+    `jaxlit.common.trees.moving_average` in the train step instead: a hook is
+    optional, and a run that left it out would evaluate the initial weights.
+    """
 
     # Weight of the old average per step.
     decay: float = attrs.field(validator=[v.ge(0.0), v.lt(1.0)])
@@ -102,10 +109,7 @@ class EmaHook[StateT, MetricsT, ParamsT](StepHook[StateT, MetricsT]):
         Returns:
           `(state, metrics)`: `after` with its EMA updated, and `metrics` unchanged.
         """
-        d = self.decay
-        ema = jax.tree.map(
-            lambda e, p: d * e + (1.0 - d) * p, self.get_ema(after), self.params(after)
-        )
+        ema = moving_average(self.get_ema(after), self.params(after), self.decay)
         return self.set_ema(after, ema), metrics
 
 

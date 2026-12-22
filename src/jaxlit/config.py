@@ -1,12 +1,14 @@
 """Configs shared by every task."""
 
 import enum
+from typing import Any
 
 import attrs
 from attrs import validators as v
 
 from jaxlit.callbacks import AtEnd, Every, Trigger
-from jaxlit.distributed import MeshConfig
+from jaxlit.hooks import StepHook
+from jaxlit.parallel import ParallelConfig, Parallelism
 
 
 def _divisible_by_steps_per_call(
@@ -46,7 +48,7 @@ class InnerLoop(enum.Enum):
 
 @attrs.frozen(kw_only=True)
 class LoopConfig:
-    """How the training loop runs: step budget, steps per compiled call, seed, mesh.
+    """How the training loop runs: step budget, steps per compiled call, seed.
 
     `num_steps` must be a multiple of `steps_per_call`.
     """
@@ -60,8 +62,6 @@ class LoopConfig:
     seed: int = attrs.field(default=0, validator=v.ge(0))
     # How the steps of one compiled call are strung together.
     inner_loop: InnerLoop = InnerLoop.SCAN
-    # Over every device in the job; the default is pure data parallelism.
-    mesh: MeshConfig = MeshConfig()
 
 
 @attrs.frozen(kw_only=True)
@@ -80,6 +80,19 @@ class Triggers:
 class ExperimentConfig[TaskT, DataT]:
     """One run: what to learn (the task), from what (the data), and how to run it.
 
+    Each part answers one question and knows nothing of the others:
+
+        task      what is computed: model, loss, optimizer, the state's contents
+        data      where batches come from
+        loop      how long, in what steps, from what seed
+        triggers  when to log, evaluate and checkpoint
+        parallel  where it runs: the mesh, and the state's layout on it
+        hooks     optional transforms compiled into every step
+
+    A setting goes with the part whose results depend on it. A layout changes
+    only speed and memory, so it is not the task's; an average of the weights
+    that the task evaluates is the task's own step logic, not a hook.
+
     Task and data are separate settings classes; this is the only place that
     joins them. `DataT` is a `jaxlit.data.Data` of the task's batch type.
 
@@ -91,7 +104,13 @@ class ExperimentConfig[TaskT, DataT]:
     task: TaskT
     # Where batches come from: a `jaxlit.data.Data`; includes the batch size.
     data: DataT
-    # Step budget, steps per compiled call, seed, mesh.
+    # Step budget, steps per compiled call, seed.
     loop: LoopConfig
     # When to log, evaluate and checkpoint.
     triggers: Triggers = Triggers()
+    # The mesh and the state's layout: a `jaxlit.parallel.Parallelism`. The
+    # default is data parallelism over every device.
+    parallel: Parallelism = ParallelConfig()
+    # Applied after each train step, in order. Only hooks the task runs
+    # correctly without: guards, checks, projections.
+    hooks: tuple[StepHook[Any, Any], ...] = ()

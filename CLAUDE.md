@@ -7,7 +7,7 @@ and are left out of the wheel.
 
 | Path | What |
 |---|---|
-| `src/jaxlit/` | the training framework: `Task`, `Data`, `fit`, `run`, callbacks, hooks, sharding |
+| `src/jaxlit/` | the training framework: `Task`, `Data`, `fit`, `run`, callbacks, hooks, sharding, layouts (`parallel`) |
 | `src/jaxlit/common/` | utilities with no framework in them (below) |
 | `src/jaxlit/common/shapes/` | shape checks (`batched`, `checks`) and array helpers |
 | `src/jaxlit/common/nn/` | model building blocks: MLP, embeddings, transformer |
