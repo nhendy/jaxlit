@@ -7,6 +7,7 @@ import signal
 from collections.abc import Iterable, Mapping
 
 import attrs
+import grain
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -267,18 +268,95 @@ def test_a_stopped_run_is_saved(tmp_path: pathlib.Path, trigger: AtEnd | Every) 
     assert [r["step"] for r in rows(tmp_path)] == ["10"]
 
 
-def test_sigterm_saves_and_the_rerun_ends_up_the_same(tmp_path: pathlib.Path) -> None:
-    """Interrupted at step 10 and rerun, a run matches one that never stopped.
+@attrs.frozen(kw_only=True)
+class NoisyTask(toy.ToyTask):
+    """The toy task with fresh random noise on its inputs at every step."""
 
-    The toy batches all differ, so this fails if any is repeated or skipped.
+    def train_step(
+        self, state: toy.ToyState, batch: toy.ToyBatch
+    ) -> tuple[toy.ToyState, toy.ToyMetrics]:
+        """A toy step on noisy inputs; the noise comes from the state's key.
+
+        Args:
+          state: the state before the step.
+          batch: one global batch.
+
+        Returns:
+          `(state, metrics)`, as `ToyTask.train_step`.
+        """
+        state, key = state.next_rng()
+        x = jnp.asarray(batch.x)
+        noisy = x + 0.1 * jax.random.normal(key, x.shape)
+        return super().train_step(state, toy.ToyBatch(x=noisy, y=batch.y))
+
+
+@attrs.frozen(kw_only=True)
+class ShuffledData:
+    """64 fixed synthetic examples, reshuffled every epoch: 4 batches of 16."""
+
+    def train(self, *, seed: int, shard: Shard, start: int) -> Iterable[toy.ToyBatch]:
+        """Endless shuffled batches, through Grain.
+
+        Args:
+          seed: seeds the shuffle.
+          shard: which rows this process reads.
+          start: batches already trained on.
+
+        Returns:
+          The batches.
+        """
+        parts = [next(toy.global_batches(i)) for i in range(4)]
+        examples = jax.tree.map(lambda *xs: np.concatenate(xs), *parts)
+        ds = grain.MapDataset.range(64).shuffle(seed=seed).repeat()
+        ds = ds[shard.index :: shard.count].batch(shard.local_size(16))[start:]
+        return (jax.tree.map(lambda a, r=rows: a[r], examples) for rows in ds)
+
+    def eval(self, *, shard: Shard) -> Mapping[str, Iterable[toy.ToyBatch]]:
+        """No eval sets.
+
+        Args:
+          shard: unused.
+
+        Returns:
+          `{}`.
+        """
+        del shard
+        return {}
+
+
+def host_leaves(state: toy.ToyState) -> list[np.ndarray]:
+    """Everything in a state: step, params, optimizer state and random key.
+
+    Args:
+      state: a training state.
+
+    Returns:
+      Each leaf as NumPy, in tree order.
+    """
+    plain = dataclasses.replace(state, rng=jax.random.key_data(state.rng))
+    return [np.asarray(leaf) for leaf in jax.tree.leaves(plain)]
+
+
+def test_stop_and_resume_equals_never_stopping(tmp_path: pathlib.Path) -> None:
+    """Stopped by a SIGTERM and rerun, a run is bit for bit the one that never stopped.
+
+    The whole final state and every logged loss must match. The stop falls in the
+    middle of an epoch of shuffled data, and every step draws noise, so a
+    repeated or skipped batch, or a key that is not restored, fails this.
 
     Args:
       tmp_path: holds both workdirs.
     """
+    cfg = ExperimentConfig(
+        task=NoisyTask(),
+        data=ShuffledData(),
+        loop=LoopConfig(num_steps=30, steps_per_call=5),
+        triggers=Triggers(log=Every(n=5), eval=None),
+    )
     before = signal.getsignal(signal.SIGTERM)
     with pytest.raises(Interrupted) as stopped:
         run(
-            config(20),
+            cfg,
             workdir=tmp_path / "a",
             callbacks=lambda ctx: (At(step=10, signum=signal.SIGTERM),),
         )
@@ -287,10 +365,16 @@ def test_sigterm_saves_and_the_rerun_ends_up_the_same(tmp_path: pathlib.Path) ->
     assert checkpoints(tmp_path / "a") == [15]
     assert signal.getsignal(signal.SIGTERM) == before
 
-    resumed = run(config(20), workdir=tmp_path / "a")
-    whole = run(config(20), workdir=tmp_path / "b")
-    for got, want in zip(toy.flat_params(resumed), toy.flat_params(whole), strict=True):
+    resumed = run(cfg, workdir=tmp_path / "a")
+    whole = run(cfg, workdir=tmp_path / "b")
+    for got, want in zip(host_leaves(resumed), host_leaves(whole), strict=True):
         np.testing.assert_array_equal(got, want)
+
+    losses = [
+        [(r["step"], r["train/loss"]) for r in rows(tmp_path / name)] for name in "ab"
+    ]
+    assert [step for step, _ in losses[0]] == ["5", "10", "15", "20", "25", "30"]
+    assert losses[0] == losses[1]
 
 
 def test_old_checkpoints_are_deleted(tmp_path: pathlib.Path) -> None:
