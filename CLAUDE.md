@@ -16,6 +16,7 @@ and are left out of the wheel.
 | `src/jaxlit/testing/` | toy tasks and multi-device helpers, public for users' tests |
 | `src/jaxlit/templates/project/` | the project `jaxlit new` writes (`*.tmpl`) |
 | `examples/` | tasks built on jaxlit; not in the wheel |
+| `examples/launch/` | launchers to copy: local processes, RunPod |
 
 A module that a plain `pip install jaxlit` cannot import breaks users: CI builds
 the wheel and imports every module from it, once without extras and once with
@@ -32,6 +33,11 @@ all of them (`scripts/check_wheel.py`).
 - **Flags live only in `jaxlit/cli.py`.** A library module never calls
   `flags.DEFINE_*`: importing jaxlit must not add flags to a user's program.
 
+- **Launching stays outside.** The library knows `jaxlit.distributed.initialize`
+  and the flags for it, never a provider or a scheduler. Launchers are examples.
+- **Batch sizes are global.** Divide with `Shard.local_size`, and slice the
+  shuffled stream by `shard`, so batches do not depend on the process count.
+- **Data must honor `start`.** A resumed run has to see the batches it has left.
 - **The quickstart is tested.** `scaffold_test.py` generates a project with
   `jaxlit new`, lints it, runs its tests and trains it. Change the templates and
   the README's quickstart together.

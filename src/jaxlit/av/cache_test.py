@@ -133,6 +133,18 @@ def test_batches_reshuffle_per_epoch_and_follow_the_seed(
     assert first != second
 
 
+def test_start_continues_the_same_stream(
+    shards: list[pathlib.Path], tmp_path: pathlib.Path
+) -> None:
+    scenes = _materialize(shards, tmp_path)
+
+    def ids(start: int, stop: int) -> list[list[str]]:
+        it = iter(cache.dataset(scenes, batch_size=5, seed=0, start=start))
+        return [_ids(b) for b in itertools.islice(it, stop - start)]
+
+    assert ids(5, 9) == ids(0, 9)[5:]
+
+
 def test_shards_split_the_rows(
     shards: list[pathlib.Path], tmp_path: pathlib.Path
 ) -> None:
@@ -144,7 +156,7 @@ def test_shards_split_the_rows(
                 iter(
                     cache.dataset(
                         scenes,
-                        batch_size=5,
+                        batch_size=10,
                         seed=0,
                         shard=Shard(index=k, count=2),
                     )

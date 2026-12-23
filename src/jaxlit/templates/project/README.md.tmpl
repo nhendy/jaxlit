@@ -14,7 +14,8 @@ uv run pytest
 ```
 
 Metrics land in `runs/<name>/metrics.csv`, the full config in
-`runs/<name>/config.yaml`. Rerunning with the same `--workdir` resumes.
+`runs/<name>/config.yaml`. Rerunning with the same `--workdir` resumes from the
+last checkpoint, with the next batch of data.
 
 ## Where things are
 
@@ -35,5 +36,6 @@ data class for your data in `data.py`. The task doesn't change when the data doe
 |---|---|
 | Train on GPU | `uv sync --extra gpu` |
 | Log to Weights & Biases | `uv sync --extra wandb`, add `--wandb_project={{project}}` |
-| Use several hosts | add `--cluster_auto` on SLURM, GKE or Cloud TPU |
+| Use several GPUs on one machine | nothing: one process uses them all |
+| Use several hosts | add `--cluster_auto` on SLURM, GKE or Cloud TPU; elsewhere `--coordinator`, `--num_processes` and `--process_id` |
 | Check array shapes while training | add `--shape_checks` |

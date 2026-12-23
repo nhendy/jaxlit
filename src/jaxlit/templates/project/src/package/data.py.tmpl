@@ -6,6 +6,7 @@ download. To use real data, write another class like it (reading files, a
 Grain pipeline, ...) and point a preset at it: the task does not change.
 """
 
+import itertools
 from collections.abc import Iterable, Iterator, Mapping
 
 import attrs
@@ -20,20 +21,23 @@ class SyntheticData:
     """Fresh random regression batches, and a fixed validation set."""
 
     # Settings: plain fields, which presets set and config.yaml records.
+    # Examples per batch, over all processes.
     batch_size: int = 128
     in_dim: int = 8
 
-    def train(self, *, seed: int, shard: jl.Shard) -> Iterable[Batch]:
-        """Endless fresh batches; each process draws its own.
+    def train(self, *, seed: int, shard: jl.Shard, start: int) -> Iterable[Batch]:
+        """Endless fresh batches; each process draws its share of every batch.
 
         Args:
           seed: seeds the draws.
           shard: this process's index among `shard.count`.
+          start: batches already trained on; a resumed run continues from here.
 
         Returns:
           The batches.
         """
-        return self._batches(seed * 1000 + shard.index, self.batch_size)
+        size = shard.local_size(self.batch_size)
+        return self._batches((seed, shard.index), size, start)
 
     def eval(self, *, shard: jl.Shard) -> Mapping[str, Iterable[Batch]]:
         """A fixed validation set, the same every time.
@@ -44,21 +48,22 @@ class SyntheticData:
         Returns:
           `{"val": batches}`, logged as eval/val/...
         """
-        draws = self._batches(10_000 + shard.index, 256)
+        draws = self._batches((10_000, shard.index), shard.local_size(256), 0)
         return {"val": tuple(next(draws) for _ in range(4))}
 
-    def _batches(self, seed: int, size: int) -> Iterator[Batch]:
+    def _batches(self, seed: tuple[int, int], size: int, start: int) -> Iterator[Batch]:
         """Endless batches of `y = sin(x @ w)`, with `w` fixed.
 
         Args:
-          seed: seeds `x`.
+          seed: seeds `x`, together with the batch's number.
           size: examples per batch.
+          start: the first batch's number.
 
         Yields:
           Batches.
         """
-        rng = np.random.default_rng(seed)
         w = np.random.default_rng(0).normal(size=(self.in_dim, OUT_DIM))
-        while True:
+        for i in itertools.count(start):
+            rng = np.random.default_rng((*seed, i))
             x = rng.normal(size=(size, self.in_dim)).astype(np.float32)
             yield Batch(x=x, y=np.sin(x @ w).astype(np.float32))

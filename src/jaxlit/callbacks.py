@@ -14,9 +14,12 @@ callback:
 """
 
 import abc
+import contextlib
 import enum
+import signal
+import threading
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Generator, Iterable
 from typing import Any, cast
 
 import attrs
@@ -24,6 +27,7 @@ import jax
 import numpy as np
 import optax
 import orbax.checkpoint as ocp
+from absl import logging
 from attrs import validators as v
 
 from jaxlit import metrics as metrics_lib
@@ -62,18 +66,23 @@ class Direction(enum.Enum):
 class Every:
     """Fire whenever the step crosses a multiple of `n`.
 
-    With `and_at_end`, also after the final step (once, even if it is a multiple).
+    With `and_at_end`, also after the last step (once, even if it is a multiple),
+    wherever the run ends; see `AtEnd`.
     """
 
     # Fire every `n` steps.
     n: int = attrs.field(validator=v.gt(0))
-    # Also fire after the final step.
+    # Also fire after the last step.
     and_at_end: bool = False
 
 
 @attrs.frozen(kw_only=True)
 class AtEnd:
-    """Fire once, after the final step."""
+    """Fire once, after the last step.
+
+    That is the end of the step budget, or wherever the run stops before it: a
+    callback's STOP, a SIGTERM, or the train data running out.
+    """
 
 
 type Trigger = Every | AtEnd
@@ -105,7 +114,7 @@ def fires(trigger: Trigger, *, before: int, after: int, final: bool) -> bool:
 class StepEvent[StateT, MetricsT]:
     """What a callback sees after a loop iteration. Host side, never traced."""
 
-    # Step count after this iteration.
+    # Train batches used so far, across resumes: where the data continues.
     step: int
     # The train state after this iteration.
     state: StateT
@@ -113,7 +122,9 @@ class StepEvent[StateT, MetricsT]:
     num_steps: int
     # Merged over those steps.
     metrics: MetricsT
-    # Whether this is the loop's last iteration.
+    # Whether this is the loop's last iteration. When a run ends early, that is
+    # known only afterwards: callbacks that run at the end then fire once more,
+    # with this set.
     final: bool
     # Params and FLOPs per step, measured once when `fit` starts.
     summary: ModelSummary | None = None
@@ -668,6 +679,86 @@ class EarlyStop[StateT, MetricsT](Callback[StateT, MetricsT, StopState]):
         bad = cb.bad_firings + 1
         control = Control.STOP if bad >= self.patience else Control.CONTINUE
         return StopState(best=cb.best, bad_firings=bad), control
+
+
+# --- Stopping on a signal ----------------------------------------------------
+
+
+@attrs.frozen(kw_only=True)
+class StopOnSignal[StateT, MetricsT](Callback[StateT, MetricsT, None]):
+    """Stop training when the process is told to exit, so the run is saved first.
+
+    Machines are taken back with a SIGTERM and a short grace period. While
+    `listening`, the signal only sets `received`; the next firing then stops
+    the loop, on every process (`fit` spreads a STOP), and the callbacks that
+    run at the end save the state. `jaxlit.run.run` adds one to every run.
+    """
+
+    # Fires every iteration: a grace period may be only seconds.
+    trigger: Trigger = Every(n=1)
+    # The signal to stop on.
+    signum: signal.Signals = signal.SIGTERM
+    # Set once the signal has arrived.
+    received: threading.Event = attrs.field(factory=threading.Event, eq=False)
+
+    @contextlib.contextmanager
+    def listening(self) -> Generator[None]:
+        """Catch the signal inside the block; restore the old handler after it.
+
+        Python only lets the main thread handle signals. On any other (a Ray
+        worker's, say) this does nothing, and the launcher's own handling stands.
+
+        Yields:
+          Once, with the handler in place.
+        """
+        if threading.current_thread() is not threading.main_thread():
+            logging.info("not on the main thread: %s is not handled", self.signum.name)
+            yield
+            return
+
+        def note(signum: int, frame: object) -> None:
+            """Remember the signal; the loop acts on it between steps.
+
+            Args:
+              signum: the signal; unused.
+              frame: the interrupted frame; unused.
+            """
+            del signum, frame
+            self.received.set()
+
+        previous = signal.signal(self.signum, note)
+        try:
+            yield
+        finally:
+            signal.signal(self.signum, previous)
+
+    def begin(self, state: StateT) -> None:
+        """No state to keep.
+
+        Args:
+          state: the train state the loop starts from; unused.
+
+        Returns:
+          None.
+        """
+        return
+
+    def fire(
+        self, cb: None, event: StepEvent[StateT, MetricsT]
+    ) -> tuple[None, Control]:
+        """Vote to stop once the signal has arrived.
+
+        Args:
+          cb: unused; always None.
+          event: the loop iteration that triggered the firing.
+
+        Returns:
+          `(None, control)`: STOP after the signal, else CONTINUE.
+        """
+        if not self.received.is_set():
+            return None, Control.CONTINUE
+        logging.info("%s received at step %d: stopping", self.signum.name, event.step)
+        return None, Control.STOP
 
 
 # --- Checkpointing -----------------------------------------------------------

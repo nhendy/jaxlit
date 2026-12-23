@@ -3,18 +3,21 @@
 import csv
 import dataclasses
 import pathlib
+import signal
+from collections.abc import Iterable, Mapping
 
 import attrs
 import jax
 import jax.numpy as jnp
 import numpy as np
+import pytest
 
 from jaxlit.callbacks import AtEnd, Callback, Control, Every, StepEvent
 from jaxlit.config import ExperimentConfig, LoopConfig, Triggers
 from jaxlit.distributed import MeshConfig, Shard
 from jaxlit.hooks import StepHook
 from jaxlit.parallelism import ParallelismConfig
-from jaxlit.run import RunContext, run
+from jaxlit.run import Interrupted, RunContext, run
 from jaxlit.testing import toy
 
 
@@ -193,3 +196,178 @@ def test_hooks_and_layout_come_from_the_config(tmp_path: pathlib.Path) -> None:
     assert all(not np.asarray(leaf).any() for leaf in jax.tree.leaves(state.params))
     assert meshes == [(1, len(jax.devices()), 1)]
     assert wandbs == [None]
+
+
+# --- stopping and resuming ------------------------------------------------------
+
+
+@attrs.frozen(kw_only=True)
+class At(Callback[toy.ToyState, toy.ToyMetrics, None]):
+    """At one step, stops the run or signals the process."""
+
+    # The step to act on.
+    step: int
+    # Send this signal; None votes to stop instead.
+    signum: signal.Signals | None = None
+    trigger: Every = Every(n=1)
+
+    def begin(self, state: toy.ToyState) -> None:
+        """Nothing to keep.
+
+        Args:
+          state: unused.
+        """
+
+    def fire(
+        self, cb: None, event: StepEvent[toy.ToyState, toy.ToyMetrics]
+    ) -> tuple[None, Control]:
+        """Act, if this is the step.
+
+        Args:
+          cb: unused.
+          event: supplies the step.
+
+        Returns:
+          `(None, control)`: STOP at the step if there is no signal to send.
+        """
+        if event.step != self.step:
+            return None, Control.CONTINUE
+        if self.signum is None:
+            return None, Control.STOP
+        signal.raise_signal(self.signum)
+        return None, Control.CONTINUE
+
+
+def checkpoints(workdir: pathlib.Path) -> list[int]:
+    """The steps saved in a workdir.
+
+    Args:
+      workdir: the run's workdir.
+
+    Returns:
+      The steps, in order.
+    """
+    return sorted(int(p.name) for p in (workdir / "ckpt").iterdir())
+
+
+@pytest.mark.parametrize("trigger", [AtEnd(), Every(n=1000, and_at_end=True)])
+def test_a_stopped_run_is_saved(tmp_path: pathlib.Path, trigger: AtEnd | Every) -> None:
+    """A callback's STOP still runs what runs at the end: checkpoint and eval.
+
+    Args:
+      tmp_path: the workdir.
+      trigger: when to checkpoint.
+    """
+    cfg = attrs.evolve(
+        config(20), triggers=Triggers(log=None, eval=AtEnd(), checkpoint=trigger)
+    )
+    state = run(cfg, workdir=tmp_path, callbacks=lambda ctx: (At(step=10),))
+    assert int(state.step) == 10
+    assert checkpoints(tmp_path) == [10]
+    assert [r["step"] for r in rows(tmp_path)] == ["10"]
+
+
+def test_sigterm_saves_and_the_rerun_ends_up_the_same(tmp_path: pathlib.Path) -> None:
+    """Interrupted at step 10 and rerun, a run matches one that never stopped.
+
+    The toy batches all differ, so this fails if any is repeated or skipped.
+
+    Args:
+      tmp_path: holds both workdirs.
+    """
+    before = signal.getsignal(signal.SIGTERM)
+    with pytest.raises(Interrupted) as stopped:
+        run(
+            config(20),
+            workdir=tmp_path / "a",
+            callbacks=lambda ctx: (At(step=10, signum=signal.SIGTERM),),
+        )
+    # The signal arrives after the vote at step 10, so the next one stops.
+    assert (stopped.value.code, stopped.value.step) == (143, 15)
+    assert checkpoints(tmp_path / "a") == [15]
+    assert signal.getsignal(signal.SIGTERM) == before
+
+    resumed = run(config(20), workdir=tmp_path / "a")
+    whole = run(config(20), workdir=tmp_path / "b")
+    for got, want in zip(toy.flat_params(resumed), toy.flat_params(whole), strict=True):
+        np.testing.assert_array_equal(got, want)
+
+
+def test_old_checkpoints_are_deleted(tmp_path: pathlib.Path) -> None:
+    """Only the newest `keep_checkpoints` stay; None keeps them all.
+
+    Args:
+      tmp_path: holds both workdirs.
+    """
+    for keep, want in ((2, [15, 20]), (None, [5, 10, 15, 20])):
+        triggers = Triggers(
+            log=None, eval=None, checkpoint=Every(n=5), keep_checkpoints=keep
+        )
+        cfg = attrs.evolve(config(20), triggers=triggers)
+        run(cfg, workdir=tmp_path / str(keep))
+        assert checkpoints(tmp_path / str(keep)) == want
+
+
+@attrs.frozen(kw_only=True)
+class FiniteData:
+    """The toy data's first `num_batches` batches."""
+
+    # Batches in total.
+    num_batches: int
+
+    def train(self, *, seed: int, shard: Shard, start: int) -> Iterable[toy.ToyBatch]:
+        """What is left of the batches.
+
+        Args:
+          seed: unused.
+          shard: unused; the tests run one process.
+          start: the first batch's number.
+
+        Returns:
+          Batches `[start, num_batches)`.
+        """
+        del seed, shard
+        left = range(start, self.num_batches)
+        return (next(toy.global_batches(i)) for i in left)
+
+    def eval(self, *, shard: Shard) -> Mapping[str, Iterable[toy.ToyBatch]]:
+        """No eval sets.
+
+        Args:
+          shard: unused.
+
+        Returns:
+          `{}`.
+        """
+        del shard
+        return {}
+
+
+def test_data_that_runs_out_is_saved_and_can_be_rerun(tmp_path: pathlib.Path) -> None:
+    """The last state is saved, and a rerun with nothing left returns it.
+
+    Args:
+      tmp_path: the workdir.
+    """
+    cfg = ExperimentConfig(
+        task=toy.ToyTask(),
+        data=FiniteData(num_batches=10),
+        loop=LoopConfig(num_steps=20, steps_per_call=5),
+        triggers=Triggers(log=None, eval=None),
+    )
+    for _ in range(2):
+        assert int(run(cfg, workdir=tmp_path).step) == 10
+        assert checkpoints(tmp_path) == [10]
+
+
+def test_no_data_at_all_is_an_error(tmp_path: pathlib.Path) -> None:
+    """Empty data is refused with a message, not a bare StopIteration.
+
+    Args:
+      tmp_path: the workdir.
+    """
+    cfg = ExperimentConfig(
+        task=toy.ToyTask(), data=FiniteData(num_batches=0), loop=config(5).loop
+    )
+    with pytest.raises(ValueError, match="no training batches"):
+        run(cfg, workdir=tmp_path)

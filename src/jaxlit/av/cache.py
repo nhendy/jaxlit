@@ -274,6 +274,7 @@ def dataset(
     batch_size: int,
     seed: int,
     shard: Shard | None = None,
+    start: int = 0,
     num_threads: int = 2,
 ) -> grain.IterDataset[Scenario]:
     """Endless shuffled training batches from loaded scenes.
@@ -284,12 +285,16 @@ def dataset(
     scenes themselves would be per-scene Python (~30k scenes/s on one core,
     about what a GPU eats); the take is ~10x that. `num_threads` gather ahead
     of the training loop; numpy releases the GIL while copying.
+
+    `batch_size` is global. `start` batches are skipped without being read, for
+    a run that resumes.
     """
     shard = Shard.current() if shard is None else shard
     count = jax.tree.leaves(scenes)[0].shape[0]
-    ds = grain.MapDataset.range(count)[shard.index :: shard.count]
-    ds = ds.seed(seed).shuffle(seed=seed).repeat()
-    ds = ds.batch(batch_size, drop_remainder=True).map(Gather(scenes=scenes))
+    ds = grain.MapDataset.range(count).seed(seed).shuffle(seed=seed).repeat()
+    ds = ds[shard.index :: shard.count]
+    ds = ds.batch(shard.local_size(batch_size), drop_remainder=True)[start:]
+    ds = ds.map(Gather(scenes=scenes))
     return ds.to_iter_dataset(
         grain.ReadOptions(num_threads=num_threads, prefetch_buffer_size=16)
     )
@@ -300,11 +305,12 @@ def eval_dataset(
 ) -> grain.IterDataset[Scenario]:
     """Every loaded scene exactly once, in order: eval batches.
 
-    The last batch is short; `Partitioner.eval_batches` pads and masks it.
+    `batch_size` is global. The last batch is short; `Partitioner.eval_batches` pads and masks it.
     Re-iterable, so an eval callback can sweep it at every firing.
     """
     shard = Shard.current() if shard is None else shard
     count = jax.tree.leaves(scenes)[0].shape[0]
     ds = grain.MapDataset.range(count)[shard.index :: shard.count]
-    ds = ds.batch(batch_size, drop_remainder=False).map(Gather(scenes=scenes))
+    ds = ds.batch(shard.local_size(batch_size), drop_remainder=False)
+    ds = ds.map(Gather(scenes=scenes))
     return ds.to_iter_dataset()

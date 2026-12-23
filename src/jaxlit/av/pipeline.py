@@ -72,6 +72,7 @@ def build(
     shuffle: bool | None = None,
     repeat: bool = False,
     shard: Shard | None = None,
+    start: int = 0,
     num_workers: int = 0,
     max_rotation: float = 3.141592653589793,
     stages: Stages = Stages(),
@@ -82,7 +83,7 @@ def build(
     Args:
       paths: ArrayRecord shard path(s) written by `jaxlit.av.ingest.writer`.
       spec: dataset constants; must match the scenarios in `paths`.
-      batch_size: examples per batch.
+      batch_size: examples per batch, over all processes.
       budget: how many agents/polylines to pad to. A model knob, independent of
         the data, so changing it needs no re-ingest. Defaults to
         `DEFAULT_BUDGETS[spec.name]`; pass `Budget(..., strict=True)` for eval
@@ -93,7 +94,10 @@ def build(
         for eval, where every example must be seen exactly once.
       shuffle: defaults to `training`.
       shard: which rows this process reads. Defaults to one slice per JAX
-        process, so under multi-host training `batch_size` is per process.
+        process. It slices the shuffled stream, so a global batch holds the same
+        scenarios however many processes read it.
+      start: batches to skip, without reading them; what
+        `jaxlit.data.Data.train` is given when a run resumes.
       repeat: cycle forever, for step-budgeted training. Each epoch is
         reshuffled and re-augmented, since both are keyed by the global index.
       num_workers: multiprocessing workers. 0 keeps everything in-process,
@@ -106,7 +110,8 @@ def build(
         removes most of the pipeline's CPU cost.
 
     Returns:
-      An `IterDataset` yielding batched `Scenario`s with `n=(batch_size,)`.
+      An `IterDataset` yielding batched `Scenario`s with
+      `n=(batch_size / shard.count,)`.
     """
     if batch_size < 1:
         raise ValueError(f"batch_size must be >= 1, got {batch_size}")
@@ -123,11 +128,12 @@ def build(
     # .seed() must precede any random transform -- grain raises otherwise. It
     # also makes the whole pipeline reproducible from `seed` alone.
     shard = Shard.current() if shard is None else shard
-    ds = grain.MapDataset.source(source)[shard.index :: shard.count].seed(seed)
+    ds = grain.MapDataset.source(source).seed(seed)
     if shuffle:
         ds = ds.shuffle(seed=seed)
     if repeat:
         ds = ds.repeat()
+    ds = ds[shard.index :: shard.count]
 
     ds = ds.map(ShapeChecks(enabled=shape_checks))
     ds = ds.map(DecodeScenario())
@@ -142,7 +148,7 @@ def build(
 
     # Last per-example step: .batch() stacks, so shapes must already match.
     ds = ds.map(PadAndMask(budget))
-    ds = ds.batch(batch_size, drop_remainder=training)
+    ds = ds.batch(shard.local_size(batch_size), drop_remainder=training)[start:]
 
     ds = ds.to_iter_dataset()
     if num_workers > 0:

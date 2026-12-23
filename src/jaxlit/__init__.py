@@ -27,6 +27,7 @@ from jaxlit.callbacks import (
     Every,
     LogMetrics,
     StepEvent,
+    StopOnSignal,
     Trigger,
     evaluate,
 )
@@ -48,7 +49,7 @@ from jaxlit.metrics import Metrics
 from jaxlit.model import LinenModel, Model
 from jaxlit.optim import AdamW, Constant, LinearDecay, OptimConfig, Sgd, WarmupCosine
 from jaxlit.parallelism import ParallelismConfig
-from jaxlit.run import RunContext, run
+from jaxlit.run import Interrupted, RunContext, run
 from jaxlit.state import TrainState
 from jaxlit.supervised import SupervisedTask
 from jaxlit.task import Task
@@ -72,6 +73,7 @@ __all__ = [
     "ExperimentConfig",
     "Fsdp",
     "HostOrDeviceArray",
+    "Interrupted",
     "LinearDecay",
     "LinenModel",
     "LogMetrics",
@@ -95,6 +97,7 @@ __all__ = [
     "Shard",
     "StepEvent",
     "StepHook",
+    "StopOnSignal",
     "SupervisedTask",
     "Task",
     "TrainState",

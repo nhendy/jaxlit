@@ -65,7 +65,10 @@ def free_port() -> int:
 
 
 def launch(
-    num_processes: int, workdir: pathlib.Path, timeout: float = 600
+    num_processes: int,
+    workdir: pathlib.Path,
+    timeout: float = 600,
+    module: str = "jaxlit.testing.multiprocess",
 ) -> list[str]:
     """Run the job; returns each process's `.npz` path, in process order.
 
@@ -73,6 +76,7 @@ def launch(
       num_processes: processes to start, each faking `LOCAL_DEVICES` devices.
       workdir: shared workdir; the `.npz` outputs go here too.
       timeout: seconds to wait for each process.
+      module: the worker to run; takes this module's arguments.
 
     Returns:
       The output paths, process 0 first.
@@ -92,7 +96,7 @@ def launch(
             [
                 sys.executable,
                 "-m",
-                "jaxlit.testing.multiprocess",
+                module,
                 str(i),
                 str(num_processes),
                 str(port),
