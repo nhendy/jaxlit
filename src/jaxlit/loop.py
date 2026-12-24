@@ -5,6 +5,7 @@ import time
 from collections.abc import Iterable, Sequence
 from typing import Any, cast
 
+import attrs
 import jax
 from absl import logging
 
@@ -35,6 +36,7 @@ def fit[StateT: Stepped, BatchT, MetricsT: Metrics](
     hooks: Sequence[StepHook[StateT, MetricsT]] = (),
     callbacks: Sequence[Callback[StateT, MetricsT, Any]] = (),
     state: StateT | None = None,
+    start: int | None = None,
     partitioner: Partitioner | None = None,
     sharding: StateSharding[StateT] = Replicated(),
 ) -> StateT:
@@ -50,6 +52,9 @@ def fit[StateT: Stepped, BatchT, MetricsT: Metrics](
       state: resume from here instead of `task.init` -- typically the result
         of `jaxlit.callbacks.restore_latest`. Its buffers are donated to the
         first step: use the returned state, not this one, afterwards.
+      start: batches already used, which the step budget counts and `train`
+        must already skip. Defaults to `state.step`; they differ only when a
+        hook dropped steps (`NanGuardHook`), whose batches are used all the same.
       partitioner: the device mesh. Defaults to data parallelism over every
         device.
         Callbacks that compute (`Evaluate`) must be given the same one.
@@ -59,6 +64,9 @@ def fit[StateT: Stepped, BatchT, MetricsT: Metrics](
     (`train` yields process-local batches; the global batch is their
     concatenation). Running out of data or a callback's STOP on any process
     ends the loop on all of them.
+
+    However the loop ends, callbacks that run at the end (`AtEnd`,
+    `Every(and_at_end=True)`) fire on the last state, so it is saved.
 
     Returns:
       The final state.
@@ -91,9 +99,12 @@ def fit[StateT: Stepped, BatchT, MetricsT: Metrics](
     # back to the callback that made it.
     cb_states: list[Any] = [cb.begin(current) for cb in callbacks]
 
-    step = int(current.step)
+    step = int(current.step) if start is None else start
     logging.info("fit: steps %d -> %d, %d per call", step, config.num_steps, k)
     summary: stats.ModelSummary | None = None
+    event: StepEvent[StateT, MetricsT] | None = None
+    # Which callbacks fired in the latest iteration.
+    fired: set[int] = set()
     while step < config.num_steps:
         waited = time.perf_counter()
         chunk = list(itertools.islice(batches, k))
@@ -120,14 +131,24 @@ def fit[StateT: Stepped, BatchT, MetricsT: Metrics](
         )
 
         stop = False
+        fired = set()
         for i, cb in enumerate(callbacks):
             cb_states[i] = cb.observe(cb_states[i], event)
             if fires(cb.trigger, before=before, after=step, final=event.final):
+                fired.add(i)
                 cb_states[i], control = cb.fire(cb_states[i], event)
                 stop |= control is Control.STOP
         if host_any(stop):
             logging.info("fit: stopped by a callback at step %d", step)
             break
+
+    if event is not None and not event.final:
+        # Ended before the budget: the at-end callbacks have not had their turn.
+        last = attrs.evolve(event, final=True)
+        for i, cb in enumerate(callbacks):
+            due = fires(cb.trigger, before=step, after=step, final=True)
+            if due and i not in fired:
+                cb_states[i], _ = cb.fire(cb_states[i], last)
 
     for cb, cb_state in zip(callbacks, cb_states, strict=True):
         cb.end(cb_state, current)

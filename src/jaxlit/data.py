@@ -20,16 +20,24 @@ class Data[BatchT](Protocol):
     batches as arguments instead, so a run driven by `fit` alone needs none.
     """
 
-    def train(self, *, seed: int, shard: Shard) -> Iterable[BatchT]:
-        """Training batches for this process.
+    def train(self, *, seed: int, shard: Shard, start: int) -> Iterable[BatchT]:
+        """Training batches for this process, from number `start` on.
 
         Typically endless and shuffled. Each batch is this process's slice of
         the global batch (`shard` says which); a task that makes its own data
         on device yields `itertools.repeat(NoBatch())`.
 
+        The sequence must depend only on the settings, `seed` and `shard`: a
+        resumed run asks for the same one from batch `start` on, so it trains on
+        exactly the batches it had left. With Grain that is a slice, which skips
+        without reading: `ds.batch(...)[start:]`. A generator can seed each batch
+        by its index, or drop the first `start` with `itertools.islice`.
+
         Args:
           seed: `LoopConfig.seed`; seeds shuffling.
-          shard: which slice of the data this process reads.
+          shard: which slice of the data this process reads. Batch sizes are
+            global: yield `shard.local_size(batch_size)` rows.
+          start: batches already trained on; 0 for a fresh run.
 
         Returns:
           The batches.

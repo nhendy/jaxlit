@@ -68,14 +68,20 @@ per run, on the host.
 ```python
 @attrs.frozen(kw_only=True)
 class MyData:
-    batch_size: int = 128
+    batch_size: int = 128  # over all GPUs and hosts
 
-    def train(self, *, seed, shard):  # any iterable of batches
-        return my_batches("train", self.batch_size, seed=seed, shard=shard)
+    def train(self, *, seed, shard, start):  # any iterable of batches
+        size = shard.local_size(self.batch_size)  # this process's part
+        ds = grain.MapDataset.source(my_examples("train")).shuffle(seed=seed).repeat()
+        return ds[shard.index :: shard.count].batch(size)[start:].to_iter_dataset()
 
     def eval(self, *, shard):  # named eval sets, logged as eval/<name>/...
-        return {"val": my_batches("val", 1000, shard=shard)}
+        ds = grain.MapDataset.source(my_examples("val"))[shard.index :: shard.count]
+        return {"val": ds.batch(shard.local_size(1000)).to_iter_dataset()}
 ```
+
+`start` is the number of batches already trained on: 0, or more when a run
+resumes.
 
 **Presets** (`presets.py`) join them. Each is an `ExperimentConfig` of a task,
 its data and how long to train, listed in an enum whose values are the
@@ -116,7 +122,9 @@ Every run is then one that code names, and its preset says exactly what ran.
 | Train on GPU | `uv sync --extra gpu` |
 | Log to Weights & Biases | `uv sync --extra wandb`, then add `--wandb_project=my-project` |
 | Resume a run | Run the same command with the same `--workdir` |
-| Use several hosts | Add `--cluster_auto` on SLURM, GKE or Cloud TPU |
+| Use several GPUs on one machine | Nothing: one process uses them all |
+| Use several hosts, or RunPod | See [Several GPUs and machines](#several-gpus-and-machines) |
+| Save more often | `triggers=jl.Triggers(checkpoint=jl.Every(n=200, and_at_end=True))` |
 | Shard weights (FSDP, tensor parallel) | `parallelism=jl.parallelism.tensor_parallel(model=4)` in a preset |
 | Shard an unusual state (RL envs) | `parallelism=jl.ParallelismConfig(sharding=jl.Custom(specs=...))` |
 | Guard or check every step | A `jl.StepHook` in a preset's `hooks=` |
@@ -126,14 +134,46 @@ Every run is then one that code names, and its preset says exactly what ran.
 | Test my task | `jl.testing.assert_overfits(MyTask(), batch, steps=100, metric="loss", at_most=0.05)` |
 | Train on real data | Write another data class; point a preset's `data=` at it |
 
+## Several GPUs and machines
+
+One process uses every GPU of its machine, so a RunPod pod with 4 GPUs runs the
+quickstart command unchanged. `batch_size` is the global batch: a preset trains
+on the same batches on 1 GPU or on 16.
+
+Across machines, run one process on each and tell it how to find the others:
+
+```sh
+python -m my_project --workdir=/shared/runs/a \
+    --coordinator=<host 0>:1234 --num_processes=2 --process_id=<0 or 1>
+```
+
+Those three flags are all jaxlit asks of a launcher. `examples/launch` has two
+to copy: `runpod.sh`, for a pod or an Instant Cluster, and `local.py`, for
+several processes on one machine. A program that calls
+`jax.distributed.initialize` itself, as Ray does, can call `jl.run` directly.
+The workdir must be on a disk that every machine mounts.
+
+**When something fails**, run the same command again; both example launchers do.
+
+- The state is saved every 1,000 steps (`Triggers.checkpoint`), and whenever the
+  run ends early: a SIGTERM, a callback's `STOP`, or data that runs out.
+- The rerun continues with the first batch that the checkpoint had not used, so it
+  trains on the same batches as a run that never stopped. That holds on a
+  different number of machines too.
+- If one process dies, the others exit too, within about two minutes.
+- After a SIGTERM the exit code is 143, so a launcher can tell it from a finished
+  run.
+
+Not saved: a callback's own state, such as `EarlyStop`'s best value so far.
+
 `examples/mnist` is a complete task (`MnistTask`) and data (`MnistData`) on real data.
 
 ## Install into an existing project
 
 ```sh
-uv add "jaxlit @ git+https://github.com/nhendy/jaxlit@v0.2.0"
+uv add "jaxlit @ git+https://github.com/nhendy/jaxlit@v0.4.0"
 # extras: tensorboard, wandb, grain, av, viz, testing, gpu, or all
-uv add "jaxlit[tensorboard,wandb] @ git+https://github.com/nhendy/jaxlit@v0.2.0"
+uv add "jaxlit[tensorboard,wandb] @ git+https://github.com/nhendy/jaxlit@v0.4.0"
 ```
 
 The plain install logs to stdout and CSV. An extra adds what its name says;

@@ -112,6 +112,14 @@ def test_single_process_shard_is_everything() -> None:
     assert Shard.current() == Shard(index=0, count=1)
 
 
+def test_shard_divides_a_global_batch() -> None:
+    """Each process gets an equal part; an uneven split is refused."""
+    assert Shard(index=1, count=4).local_size(128) == 32
+    for size in (0, 130):
+        with pytest.raises(ValueError, match="does not split evenly"):
+            Shard(index=0, count=4).local_size(size)
+
+
 def test_mnist_shards_are_disjoint() -> None:
     """Two shards of MNIST cover every example exactly once."""
     arrays = data.MnistArrays(
@@ -266,6 +274,26 @@ def test_two_processes(tmp_path: pathlib.Path, reference: toy.ToyResult) -> None
     assert [int(r[5]) for r in results] == [3, 1]
     assert (tmp_path / "metrics.csv").exists()
     assert (tmp_path / "config.yaml").exists()
+
+
+def test_two_processes_through_faults(
+    tmp_path: pathlib.Path, reference: toy.ToyResult
+) -> None:
+    """Separate disks are refused; a SIGTERM to one process saves and stops both.
+
+    Args:
+      tmp_path: the shared workdir.
+      reference: a run that was never interrupted.
+    """
+    outs = multiprocess.launch(2, tmp_path, module="jaxlit.testing.faults")
+    for i, out in enumerate(outs):
+        error, found, code, step, final, *leaves = multidevice.load(out)
+        assert "not shared by all 2 processes" in str(error)
+        # Process 0 went first, so only process 1 found its file.
+        assert bool(found) == (i == 1)
+        assert (int(code), int(step), int(final)) == (143, 15, 20)
+        for a, b in zip(leaves, reference.leaves, strict=True):
+            np.testing.assert_allclose(a, b, rtol=1e-5, atol=1e-6)
 
 
 # --- logical rules -------------------------------------------------------------

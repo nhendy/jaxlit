@@ -1,6 +1,7 @@
 """MNIST task on synthetic data: no download, seconds on CPU."""
 
 import csv
+import itertools
 import pathlib
 from collections.abc import Iterable, Mapping
 
@@ -48,6 +49,48 @@ def test_pipeline_yields_typed_batches() -> None:
     assert [b.label.shape[0] for b in test] == [16, 16, 8]
 
 
+@pytest.mark.parametrize("count", [1, 2, 4])
+def test_global_batches_do_not_depend_on_processes(count: int) -> None:
+    """Every global batch holds the same examples for any process count, and
+    `start` continues the same stream, also into later epochs.
+
+    Args:
+      count: processes that share the reading.
+    """
+    arrays = data.MnistArrays(
+        images=np.zeros((64, 28, 28, 1), np.float32), labels=np.arange(64)
+    )
+
+    def seen(count: int, start: int) -> list[list[int]]:
+        """The examples of global batches `[start, 7)`, 64 / 16 = 4 an epoch.
+
+        Args:
+          count: number of processes.
+          start: the first batch.
+
+        Returns:
+          Each batch's labels, sorted.
+        """
+        parts = [
+            data.batches(
+                arrays,
+                batch_size=16,
+                seed=0,
+                training=True,
+                shard=Shard(index=i, count=count),
+                start=start,
+            )
+            for i in range(count)
+        ]
+        joined = itertools.islice(zip(*parts, strict=True), 7 - start)
+        return [sorted(np.concatenate([b.label for b in bs]).tolist()) for bs in joined]
+
+    whole = seen(1, 0)
+    assert len({tuple(b) for b in whole}) == 7
+    assert seen(count, 0) == whole
+    assert seen(count, 5) == whole[5:]
+
+
 def test_batch_shapes_are_checked() -> None:
     """Mismatched image and label counts are rejected."""
     with pytest.raises(ValueError):
@@ -75,18 +118,26 @@ def test_memorizes_a_small_set() -> None:
 class SyntheticMnistData:
     """64 random examples in MNIST's shapes: the same task, other data."""
 
-    def train(self, *, seed: int, shard: Shard) -> Iterable[data.MnistBatch]:
+    def train(
+        self, *, seed: int, shard: Shard, start: int
+    ) -> Iterable[data.MnistBatch]:
         """Shuffled batches of the 64 examples.
 
         Args:
           seed: seeds the shuffle.
           shard: which rows this process reads.
+          start: batches already trained on.
 
         Returns:
           Endless batches.
         """
         return data.batches(
-            synthetic(), batch_size=32, seed=seed, training=True, shard=shard
+            synthetic(),
+            batch_size=32,
+            seed=seed,
+            training=True,
+            shard=shard,
+            start=start,
         )
 
     def eval(self, *, shard: Shard) -> Mapping[str, Iterable[data.MnistBatch]]:

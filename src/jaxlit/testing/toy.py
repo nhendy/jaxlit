@@ -175,13 +175,16 @@ def _data(seed: int, n: int) -> ToyBatch:
     return ToyBatch(x=x, y=np.sin(x @ w))
 
 
-def global_batches() -> Iterator[ToyBatch]:
+def global_batches(start: int = 0) -> Iterator[ToyBatch]:
     """The same infinite sequence of global batches on every process.
+
+    Args:
+      start: the first batch's number.
 
     Returns:
       Batches of `GLOBAL_BATCH` examples, batch i seeded with i.
     """
-    for i in itertools.count():
+    for i in itertools.count(start):
         yield _data(i, GLOBAL_BATCH)
 
 
@@ -232,18 +235,19 @@ class ToyData:
     # Rows per eval batch.
     eval_batch_size: int = attrs.field(default=8, validator=attrs.validators.gt(0))
 
-    def train(self, *, seed: int, shard: Shard) -> Iterable[ToyBatch]:
+    def train(self, *, seed: int, shard: Shard, start: int) -> Iterable[ToyBatch]:
         """This process's rows of `global_batches`.
 
         Args:
           seed: unused; the toy batches are fixed.
           shard: which rows this process reads.
+          start: the first batch's number.
 
         Returns:
           Endless batches.
         """
         del seed
-        return (local_slice(b, shard.index, shard.count) for b in global_batches())
+        return (local_slice(b, shard.index, shard.count) for b in global_batches(start))
 
     def eval(self, *, shard: Shard) -> Mapping[str, Iterable[ToyBatch]]:
         """Two named eval sets of `eval_set`: all of it, and its first two batches.

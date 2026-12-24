@@ -6,7 +6,7 @@ from typing import Any
 import attrs
 from attrs import validators as v
 
-from jaxlit.callbacks import AtEnd, Every, Trigger
+from jaxlit.callbacks import Every, Trigger
 from jaxlit.hooks import StepHook
 from jaxlit.parallelism import ParallelismConfig
 
@@ -73,7 +73,10 @@ class Triggers:
     # Every eval set of `Data.eval` (`Evaluate`).
     eval: Trigger | None = Every(n=1000, and_at_end=True)
     # The full state, to `<workdir>/ckpt` (`Checkpoint`); a rerun resumes from it.
-    checkpoint: Trigger | None = AtEnd()
+    # `n` bounds the steps a crash can lose.
+    checkpoint: Trigger | None = Every(n=1000, and_at_end=True)
+    # Newest checkpoints to keep; older ones are deleted. None keeps them all.
+    keep_checkpoints: int | None = attrs.field(default=3, validator=v.optional(v.gt(0)))
 
 
 @attrs.frozen(kw_only=True)

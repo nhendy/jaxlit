@@ -20,11 +20,23 @@ What does need care lives here and in `jaxlit.loop`:
   `host_any`/`host_all` turn per-host decisions into global ones.
 * **Side effects.** Files are written by the primary process only
   (`is_primary`); checkpoints are written by all, since orbax coordinates them.
+  That needs one disk under every process: `require_shared` fails at startup
+  without it, where the first checkpoint would hang. `primary_first` lets one
+  process download a file the others then read.
+
+How the processes get started is not jaxlit's business. A launcher (a shell, a
+RunPod cluster, SLURM, Ray) starts one program per host and each joins with
+`initialize`, usually through the flags of `jaxlit.cli`; `examples/launch` has
+two launchers to copy.
 """
 
+import contextlib
 import enum
 import math
-from collections.abc import Callable, Iterable, Iterator, Sequence
+import pathlib
+import secrets
+import time
+from collections.abc import Callable, Generator, Iterable, Iterator, Sequence
 from typing import Any, cast
 
 import attrs
@@ -118,7 +130,14 @@ def initialize(launch: Launch) -> None:
 
 @attrs.frozen(kw_only=True)
 class Shard:
-    """Which slice of a dataset this process reads: rows `index::count`."""
+    """Which slice of the data this process reads: rows `index::count`.
+
+    Slice the *shuffled* stream, not the dataset, and the global batches hold
+    the same examples however many processes there are:
+
+        ds.shuffle(seed=seed).repeat()[shard.index :: shard.count]
+          .batch(shard.local_size(batch_size))
+    """
 
     # This reader's slice.
     index: int = attrs.field(validator=v.ge(0))
@@ -133,6 +152,28 @@ class Shard:
           `Shard(index=process_index, count=process_count)`.
         """
         return cls(index=jax.process_index(), count=jax.process_count())
+
+    def local_size(self, batch_size: int) -> int:
+        """This slice's rows of a global batch.
+
+        Batch sizes in configs are global, so that a preset trains the same way
+        on any number of devices; a data class divides them here.
+
+        Args:
+          batch_size: examples in one global batch, over all processes.
+
+        Returns:
+          `batch_size / count`.
+
+        Raises:
+          ValueError: if `batch_size` is not a positive multiple of `count`.
+        """
+        if batch_size < 1 or batch_size % self.count:
+            raise ValueError(
+                f"global batch_size={batch_size} does not split evenly over "
+                f"{self.count} processes"
+            )
+        return batch_size // self.count
 
 
 def is_primary() -> bool:
@@ -189,6 +230,78 @@ def host_max(value: int) -> int:
     if jax.process_count() == 1:
         return value
     return int(np.max(multihost_utils.process_allgather(np.asarray(value))))
+
+
+@contextlib.contextmanager
+def primary_first() -> Generator[None]:
+    """Run the body on process 0, then on the others. Free when single-process.
+
+    For work whose result the others can reuse, such as a download: process 0
+    fetches the file, and the rest find it there (or, on a disk of their own,
+    fetch their own copy).
+
+        with primary_first():
+            path = download(directory)
+
+    A collective: every process must enter it, in the same order.
+
+    Yields:
+      Once, when it is this process's turn.
+
+    Raises:
+      RuntimeError: on the other processes, if the body failed on process 0.
+    """
+    if not is_primary():
+        if host_any(False):
+            raise RuntimeError("process 0 failed in primary_first; see its log")
+        yield
+        return
+    try:
+        yield
+    except BaseException:
+        host_any(True)
+        raise
+    host_any(False)
+
+
+def require_shared(directory: pathlib.Path, *, timeout: float = 30.0) -> None:
+    """Fail now if `directory` is not one directory that every process sees.
+
+    Process 0 writes a random token there and the others look for it. Without
+    this, a job whose hosts have separate disks trains until its first
+    checkpoint and then hangs. Free when single-process.
+
+    A collective: every process must call it.
+
+    Args:
+      directory: the directory to check; created if missing.
+      timeout: seconds to wait for a network disk to show the file.
+
+    Raises:
+      RuntimeError: on every process, if any of them cannot see the token.
+    """
+    if jax.process_count() == 1:
+        return
+    directory.mkdir(parents=True, exist_ok=True)
+    token = int(
+        multihost_utils.broadcast_one_to_all(np.asarray(secrets.randbelow(2**31)))
+    )
+    probe = directory / f".shared-{token}"
+    if is_primary():
+        probe.touch()
+    host_any(False)  # the others look only once it is written
+    deadline = time.monotonic() + timeout
+    while not (seen := probe.exists()) and time.monotonic() < deadline:
+        time.sleep(0.5)
+    everywhere = host_all(seen)
+    if is_primary():
+        probe.unlink()
+    if not everywhere:
+        raise RuntimeError(
+            f"{directory} is not shared by all {jax.process_count()} processes. "
+            "They write one checkpoint together, so the workdir must be on a disk "
+            "every host mounts, such as a network volume."
+        )
 
 
 # --- Mesh --------------------------------------------------------------------

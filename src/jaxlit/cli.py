@@ -29,7 +29,7 @@ Joining a multi-host job:
     # anything else: every process gets the same address and count
     python -m examples.mnist.main --workdir=... \\
         --coordinator=host0:1234 --num_processes=4 --process_id=$RANK
-    # fake two hosts on this machine (run both)
+    # fake two hosts on this machine (run both; examples/launch/local.py does it)
     XLA_FLAGS=--xla_force_host_platform_device_count=2 python -m examples.mnist.main \
         --workdir=... --coordinator=localhost:1234 --num_processes=2 \
         --process_id=0 --cpu_collectives=gloo

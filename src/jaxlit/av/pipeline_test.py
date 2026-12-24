@@ -7,6 +7,7 @@ easier to read in-process.
 """
 
 import dataclasses
+import itertools
 import pathlib
 
 import attrs
@@ -257,6 +258,19 @@ def test_pipeline_is_deterministic_for_a_seed(
         return np.stack([np.asarray(b.agents.position) for b in ds])
 
     np.testing.assert_array_equal(positions(0), positions(0))
+
+
+def test_start_continues_the_same_stream(
+    shards: list[pathlib.Path], spec: DatasetSpec
+) -> None:
+    """Skipping 3 batches gives batch 3 exactly, random rotation included."""
+
+    def positions(start: int, stop: int) -> list[np.ndarray]:
+        ds = build(shards, spec, batch_size=BATCH, seed=0, repeat=True, start=start)
+        batches = itertools.islice(iter(ds), stop - start)
+        return [np.asarray(b.agents.position) for b in batches]
+
+    np.testing.assert_array_equal(positions(3, 5), positions(0, 5)[3:])
 
 
 def test_different_seeds_differ(shards: list[pathlib.Path], spec: DatasetSpec) -> None:

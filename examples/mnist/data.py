@@ -15,7 +15,7 @@ import grain
 import numpy as np
 from flax import struct
 
-from jaxlit.distributed import Shard
+from jaxlit.distributed import Shard, primary_first
 from jaxlit.types import HostOrDeviceArray
 
 URL = "https://storage.googleapis.com/tensorflow/tf-keras-datasets/mnist.npz"
@@ -78,7 +78,7 @@ def download(directory: pathlib.Path = DEFAULT_DIR) -> pathlib.Path:
 def load(split: Split, directory: pathlib.Path = DEFAULT_DIR) -> MnistArrays:
     """One split, scaled to [0, 1] with a channel axis.
 
-    Downloads the file first if needed.
+    Downloads the file first if needed, one process at a time.
 
     Args:
       split: train (60k) or test (10k).
@@ -87,7 +87,9 @@ def load(split: Split, directory: pathlib.Path = DEFAULT_DIR) -> MnistArrays:
     Returns:
       `(n, 28, 28, 1)` float32 images and `(n,)` int32 labels.
     """
-    with np.load(download(directory)) as npz:
+    with primary_first():
+        path = download(directory)
+    with np.load(path) as npz:
         match split:
             case Split.TRAIN:
                 images, labels = npz["x_train"], npz["y_train"]
@@ -127,48 +129,53 @@ def batches(
     seed: int,
     training: bool,
     shard: Shard | None = None,
+    start: int = 0,
 ) -> grain.IterDataset[MnistBatch]:
     """Training: shuffled, repeated forever, full batches. Eval: one ordered pass.
 
     The result is re-iterable, which `jaxlit.callbacks.Evaluate` relies on.
-    `batch_size` is per process; each reads its own `shard` (by default, one
-    slice per process).
+    `batch_size` is global; each process reads its `shard` of every batch (by
+    default, one slice per process). The shuffled stream is what gets sliced, so
+    a global batch holds the same examples however many processes read it.
 
     Args:
       arrays: the split's images and labels.
-      batch_size: examples per batch, per process.
+      batch_size: examples per batch, over all processes.
       seed: seeds the training shuffle.
       training: shuffle, repeat and drop the short batch; else one ordered pass.
       shard: which rows this process reads.
+      start: batches to skip, without reading them.
 
     Returns:
       A dataset of `MnistBatch`es.
     """
     shard = Shard.current() if shard is None else shard
-    ds = grain.MapDataset.range(len(arrays))[shard.index :: shard.count]
+    ds = grain.MapDataset.range(len(arrays))
     if training:
         ds = ds.shuffle(seed=seed).repeat()
-    ds = ds.batch(batch_size, drop_remainder=training).map(Gather(arrays))
-    return ds.to_iter_dataset()
+    ds = ds[shard.index :: shard.count]
+    ds = ds.batch(shard.local_size(batch_size), drop_remainder=training)
+    return ds[start:].map(Gather(arrays)).to_iter_dataset()
 
 
 @attrs.frozen(kw_only=True)
 class MnistData:
     """The MNIST splits as a `jaxlit.data.Data`: train shuffled, test in order."""
 
-    # Training examples per batch, per process.
+    # Training examples per batch, over all processes.
     batch_size: int = attrs.field(default=128, validator=attrs.validators.gt(0))
-    # Eval examples per batch, per process.
+    # Eval examples per batch, over all processes.
     eval_batch_size: int = attrs.field(default=1000, validator=attrs.validators.gt(0))
     # Where `mnist.npz` lives; downloaded there on first use.
     directory: pathlib.Path = attrs.field(default=DEFAULT_DIR, converter=pathlib.Path)
 
-    def train(self, *, seed: int, shard: Shard) -> Iterable[MnistBatch]:
+    def train(self, *, seed: int, shard: Shard, start: int) -> Iterable[MnistBatch]:
         """The training split: shuffled, endless, this process's rows.
 
         Args:
           seed: seeds the shuffle.
           shard: which rows this process reads.
+          start: batches already trained on.
 
         Returns:
           The batches.
@@ -179,6 +186,7 @@ class MnistData:
             seed=seed,
             training=True,
             shard=shard,
+            start=start,
         )
 
     def eval(self, *, shard: Shard) -> Mapping[str, Iterable[MnistBatch]]:

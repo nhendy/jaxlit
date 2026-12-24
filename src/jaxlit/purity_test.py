@@ -6,7 +6,8 @@ Every class defined in these packages must be one of:
 * a frozen dataclass, i.e. `@flax.struct.dataclass` -- traced (states, metrics);
 * an `enum.Enum`;
 * a `typing.Protocol`;
-* a linen `nn.Module` (frozen dataclasses already; linen's own contract).
+* a linen `nn.Module` (frozen dataclasses already; linen's own contract);
+* an exception: Python itself writes `__traceback__` on one as it is raised.
 
 Anything else -- a plain class, a mutable dataclass, a NamedTuple, a TypedDict --
 fails here.
@@ -108,7 +109,7 @@ def violation(cls: type) -> str | None:
     Returns:
       None if `cls` is allowed, else its qualified name.
     """
-    if issubclass(cls, enum.Enum) or issubclass(cls, nn.Module) or _is_protocol(cls):
+    if issubclass(cls, (enum.Enum, nn.Module, BaseException)) or _is_protocol(cls):
         return None
     if _is_frozen_attrs(cls) or _is_frozen_dataclass(cls):
         return None

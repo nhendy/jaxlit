@@ -10,11 +10,9 @@ from {{package}}.task import Batch, MyTask
 
 def test_learns_one_batch() -> None:
     """The model, loss and metrics can drive the loss down on one batch."""
-    batch = next(
-        iter(
-            SyntheticData(batch_size=64).train(seed=0, shard=jl.Shard(index=0, count=1))
-        )
-    )
+    data = SyntheticData(batch_size=64)
+    shard = jl.Shard(index=0, count=1)
+    batch = next(iter(data.train(seed=0, shard=shard, start=0)))
     jl.testing.assert_overfits(MyTask(), batch, steps=300, metric="loss", at_most=0.05)
 
 
