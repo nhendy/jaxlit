@@ -88,7 +88,6 @@ def template(
                 training=False,
                 shard=Shard(index=0, count=1),
                 stages=stages,
-                shape_checks=False,
             )
         )
     )
@@ -149,7 +148,6 @@ def materialize(
         shard=Shard(index=0, count=1),
         num_workers=num_workers,
         stages=stages,
-        shape_checks=False,
     )
     started, row = time.perf_counter(), 0
     # Streamed, not memory-mapped: pages written through a memmap stay resident

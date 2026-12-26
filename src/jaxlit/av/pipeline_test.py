@@ -9,6 +9,7 @@ easier to read in-process.
 import dataclasses
 import itertools
 import pathlib
+from collections.abc import Iterator
 
 import attrs
 import grain
@@ -21,6 +22,7 @@ from jaxlit.av.schema import Scenario, decode_scenario_id
 from jaxlit.av.specs import ALL_SPECS, AV2, DEFAULT_BUDGETS, Budget, DatasetSpec
 from jaxlit.av.testing import synthetic_scenario
 from jaxlit.av.transforms import AgentCentric, PadAndMask, RandomRotate
+from jaxlit.common.shapes.checks import set_shape_checks, shape_checks_enabled
 from jaxlit.testing.fixtures import parameterized_fixture
 
 NUM_SCENARIOS = 20
@@ -430,18 +432,31 @@ def test_augment_requires_the_ego_frame(
         build(shards, spec, batch_size=BATCH, seed=0, stages=Stages(ego_frame=False))
 
 
+@pytest.fixture
+def restore_checks() -> Iterator[None]:
+    """Put the process's shape-check setting back after the test."""
+    before = shape_checks_enabled()
+    yield
+    set_shape_checks(before)
+
+
+@pytest.mark.usefixtures("restore_checks")
+@pytest.mark.parametrize("enabled", [True, False])
+def test_pipeline_keeps_the_process_setting(
+    shards: list[pathlib.Path], spec: DatasetSpec, budget: Budget, enabled: bool
+) -> None:
+    """Reading batches in-process leaves `--shape_checks` as it was set."""
+    set_shape_checks(enabled)
+    next(iter(build(shards, spec, batch_size=BATCH, seed=0, budget=budget)))
+    assert shape_checks_enabled() is enabled
+
+
+@pytest.mark.usefixtures("restore_checks")
 def test_checks_off_in_spawned_workers(
     shards: list[pathlib.Path], spec: DatasetSpec, budget: Budget
 ) -> None:
     """The setting reaches Grain's spawned workers and batches still arrive."""
-    ds = build(
-        shards,
-        spec,
-        batch_size=BATCH,
-        seed=0,
-        budget=budget,
-        shape_checks=False,
-        num_workers=2,
-    )
+    set_shape_checks(False)
+    ds = build(shards, spec, batch_size=BATCH, seed=0, budget=budget, num_workers=2)
     batch = next(iter(ds))
     assert np.asarray(batch.agents.position).shape[0] == BATCH

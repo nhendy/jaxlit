@@ -85,15 +85,13 @@ _SHAPE_CHECKS = flags.DEFINE_bool(
 )
 
 
-def shape_checks_from_flags() -> bool:
+def shape_checks_from_flags() -> None:
     """Apply --shape_checks to this process.
 
-    Returns:
-      The flag's value, for the data pipeline to apply in its worker processes
-      too (see `jaxlit.av.transforms.ShapeChecks`).
+    The one switch: `jaxlit.av.pipeline.build` reads it and carries it into its
+    worker processes (see `jaxlit.av.transforms.ShapeChecks`).
     """
     set_shape_checks(_SHAPE_CHECKS.value)
-    return _SHAPE_CHECKS.value
 
 
 def launch_from_flags() -> Launch:

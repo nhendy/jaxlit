@@ -26,6 +26,7 @@ from jaxlit.av.transforms import (
     Resample,
     ShapeChecks,
 )
+from jaxlit.common.shapes.checks import shape_checks_enabled
 from jaxlit.distributed import Shard
 
 
@@ -76,7 +77,6 @@ def build(
     num_workers: int = 0,
     max_rotation: float = 3.141592653589793,
     stages: Stages = Stages(),
-    shape_checks: bool = True,
 ) -> grain.IterDataset:
     """Build the training/eval input pipeline over ArrayRecord shards.
 
@@ -105,9 +105,6 @@ def build(
         exception in a transform is much easier to read without them.
       max_rotation: augmentation range in radians; ignored unless augmenting.
       stages: which optional transforms run; see `Stages`.
-      shape_checks: run eincheck's per-example shape checks. Ingest already
-        validated every record, so turning them off loses no safety and
-        removes most of the pipeline's CPU cost.
 
     Returns:
       An `IterDataset` yielding batched `Scenario`s with
@@ -135,7 +132,9 @@ def build(
         ds = ds.repeat()
     ds = ds[shard.index :: shard.count]
 
-    ds = ds.map(ShapeChecks(enabled=shape_checks))
+    # Spawned workers start with eincheck's default; carry this process's
+    # setting (`--shape_checks`) into them.
+    ds = ds.map(ShapeChecks(enabled=shape_checks_enabled()))
     ds = ds.map(DecodeScenario())
     if stages.window is not None:
         ds = ds.map(Resample(window=stages.window))
