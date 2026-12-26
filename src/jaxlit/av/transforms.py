@@ -21,6 +21,7 @@ code.
 """
 
 import dataclasses
+import multiprocessing
 
 import attrs
 import eincheck
@@ -37,18 +38,29 @@ from jaxlit.common.shapes.checks import set_shape_checks
 
 @attrs.frozen
 class ShapeChecks(grain.transforms.Map):
-    """Apply the run's eincheck setting in whichever process runs the pipeline.
+    """Carry the run's eincheck setting into Grain's spawned workers.
 
     First in the pipeline, on the raw bytes. Grain spawns its workers, so they
     do not inherit `jaxlit.common.shapes.checks.set_shape_checks` from the parent; this
-    transform is pickled into each worker and sets it there. A no-op after the
-    first element.
+    transform is pickled into each worker and sets it there. In the process that
+    built the pipeline it does nothing: the setting is already the run's, and
+    Grain's prefetch thread setting it would undo a later change.
     """
 
+    # The setting of the process that built the pipeline.
     enabled: bool
 
     def map(self, element: bytes) -> bytes:
-        set_shape_checks(self.enabled)
+        """Set `enabled` if this is a spawned worker; cheap when unchanged.
+
+        Args:
+          element: a serialized scenario, passed through.
+
+        Returns:
+          `element`.
+        """
+        if multiprocessing.parent_process() is not None:
+            set_shape_checks(self.enabled)
         return element
 
 
