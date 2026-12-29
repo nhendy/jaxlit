@@ -452,6 +452,25 @@ def test_pipeline_keeps_the_process_setting(
 
 
 @pytest.mark.usefixtures("restore_checks")
+def test_pipeline_leaves_a_later_setting(
+    shards: list[pathlib.Path], spec: DatasetSpec, budget: Budget
+) -> None:
+    """A pipeline built with checks on does not turn them back on once off.
+
+    Grain reads ahead in a thread, so the pipeline keeps running after `next`.
+    """
+    set_shape_checks(True)
+    ds = build(shards, spec, batch_size=1, seed=0, budget=budget, repeat=True)
+    batches = iter(ds)
+    next(batches)
+    set_shape_checks(False)
+    # Endless, so reading on keeps the prefetch threads mapping new elements.
+    for _ in range(64):
+        next(batches)
+    assert not shape_checks_enabled()
+
+
+@pytest.mark.usefixtures("restore_checks")
 def test_checks_off_in_spawned_workers(
     shards: list[pathlib.Path], spec: DatasetSpec, budget: Budget
 ) -> None:
