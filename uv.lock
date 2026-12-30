@@ -1225,6 +1225,7 @@ all = [
     { name = "av2" },
     { name = "grain" },
     { name = "kaleido" },
+    { name = "numba" },
     { name = "plotly" },
     { name = "protobuf" },
     { name = "pyarrow" },
@@ -1254,6 +1255,7 @@ testing = [
 viz = [
     { name = "av2" },
     { name = "kaleido" },
+    { name = "numba" },
     { name = "plotly" },
     { name = "streamlit" },
     { name = "tabulate" },
@@ -1287,6 +1289,7 @@ requires-dist = [
     { name = "jaxlit", extras = ["tensorboard", "wandb", "grain", "av", "viz", "testing"], marker = "extra == 'all'" },
     { name = "jaxtyping", specifier = ">=0.3.4" },
     { name = "kaleido", marker = "extra == 'viz'", specifier = ">=1.4.0" },
+    { name = "numba", marker = "extra == 'viz'", specifier = ">=0.67.0" },
     { name = "numpy", specifier = ">=2.5.2" },
     { name = "optax", specifier = ">=0.2.6" },
     { name = "orbax", specifier = ">=0.1.9" },
