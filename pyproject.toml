@@ -52,6 +52,10 @@ av = [
 viz = [
     "av2>=0.3.6",
     "kaleido>=1.4.0",
+    # av2 needs numba but sets no minimum. Without one, a numpy newer than numba
+    # supports resolves to numba 0.53, which declares no numpy cap and cannot
+    # build on Python 3.12.
+    "numba>=0.67.0",
     "plotly>=7.1.0",
     "streamlit>=1.64.0",
     "tabulate>=0.10.0",
